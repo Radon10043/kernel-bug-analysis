@@ -61,4 +61,4 @@ asterinas-install:
 		$(if $(ASTERINAS_OVERLAY),-o $(ASTERINAS_OVERLAY))
 
 cleanrepro:
-	rm -rf repro/symbolize repro/*.log repro/report repro/repro.c repro/repro.syz repro/crashes repro/instance-*
+	find repro/ -type f ! -name '.gitkeep' ! -name '*.cfg' -delete
