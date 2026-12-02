@@ -1,0 +1,46 @@
+# Default RuxOS kernel build configuration.
+# Used automatically by `make ruxos` / `scripts/ruxos/build.sh` unless
+# `RUXOS_CONFIG` (or `-c` / `--config`) is set.
+#
+# Common bug-reproduction overrides:
+# - SMP race / scheduler preemption crashes (such as `ruxtask/src/run_queue.rs`
+#   `can_preempt`): set `smp = 2` below and pass `--smp 2` to `qemu.sh` / `exec-c.sh`.
+# - VirtIO block / FAT32 filesystem crashes (such as `src/fs/fatfs.rs`): add
+#   `"blkfs"` and `"fatfs"` to `features` (note: unpatched RuxOS mounts both
+#   `virtio-9p` and `blkfs` at `/`, so test `fatfs` either without `virtio-9p`
+#   or on a co-mount-capable RuxOS tree).
+# - KASAN use-after-free or out-of-bounds crashes: set `kasan = true` under
+#   `[instrumentation]` when building a KASAN-patched RuxOS tree.
+
+app = "apps/c/dl"
+mode = "reldebug"
+log = "warn"
+smp = 1
+musl = true
+features = ["net", "select", "epoll"]
+rust_toolchain = "nightly-2025-05-07"
+lto = false
+debug-assertions = true
+overflow-checks = true
+
+[instrumentation]
+kcov = false
+kasan = false
+kasan_selftest = false
+
+[arch.x86_64]
+platform = "x86_64-qemu-q35"
+bus = "pci"
+
+[arch.riscv64]
+platform = "riscv64-qemu-virt"
+bus = "mmio"
+
+[arch.aarch64]
+platform = "aarch64-qemu-virt"
+bus = "mmio"
+
+# Optional overrides merged onto platforms/<platform>.toml during build:
+# [ruxconfig]
+# task-stack-size = "0x80000"
+# ticks-per-sec = "100"
