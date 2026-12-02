@@ -6,6 +6,7 @@ Clone the kernel trees and syzkaller:
 ```bash
 git clone https://github.com/torvalds/linux kernel/linux
 git clone https://github.com/freebsd/freebsd-src kernel/freebsd
+git clone https://github.com/openbsd/src kernel/openbsd
 git clone https://github.com/asterinas/asterinas kernel/asterinas
 git clone https://github.com/google/syzkaller
 ```
@@ -59,6 +60,32 @@ scripts/freebsd/exec-c.sh    # or scripts/freebsd/exec-syz.sh
 scripts/freebsd/symbolize.sh
 ```
 
+### OpenBSD
+
+```bash
+# Create OpenBSD VM image(s) under image/openbsd/ (or symlink existing images there)
+# openbsd.qcow2 (stock kernel, used to build syzkaller openbsd_amd64 binaries and kernels):
+scripts/openbsd/create-image.py -i 8.0
+# Custom KCOV/WITNESS kernel image at a specific commit:
+scripts/openbsd/create-image.py -i 8.0 -k <40-hex-commit> -c config/openbsd/openbsd.config
+
+# Build syzkaller host tools + bin/openbsd_amd64 inside the OpenBSD VM
+make syzutils-openbsd
+
+# Build OpenBSD kernel (outputs bsd and unstripped bsd.gdb to kernel/openbsd/obj)
+make openbsd
+
+# Install the newly built kernel into a QCOW2 overlay (leaves base image untouched)
+OPENBSD_IMAGE=image/openbsd/openbsd.qcow2 \
+OPENBSD_OVERLAY=repro/openbsd-test.qcow2 \
+    make openbsd-install
+
+# Single-shot repro
+scripts/openbsd/qemu.sh -i repro/openbsd-test.qcow2
+scripts/openbsd/exec-c.sh    # or scripts/openbsd/exec-syz.sh
+scripts/openbsd/symbolize.sh
+```
+
 ### Asterinas
 
 ```bash
@@ -101,6 +128,10 @@ qemu-system-x86_64 \
 ### FreeBSD
 
 Use `printf()` (or `CTR*` with `options KTR`) for kernel diagnostics; FreeBSD KDB automatically prints symbolic stack backtraces to the serial console on panic/trap.
+
+### OpenBSD
+
+Use `printf()` (or `db_printf()`) for kernel diagnostics; OpenBSD DDB automatically prints symbolic stack backtraces (`Stopped at ...`) to the serial console on panic/trap when `ddb.panic=1` (`ddb.max_width=0` and `ddb.max_line=0` disable 80-column wrapping and `--db_more--` pagination).
 
 ### Asterinas
 

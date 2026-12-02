@@ -1,9 +1,10 @@
 # CLAUDE.md
 
-Workspace for analyzing and fixing Linux, FreeBSD, and Asterinas kernel bugs found by
+Workspace for analyzing and fixing Linux, FreeBSD, OpenBSD, and Asterinas kernel bugs found by
 syzkaller, and for preparing the resulting patches for upstream submission.
 Read this before touching anything; the `/linux-kernel-bugfix`, `/freebsd-kernel-bugfix`,
-and `/asterinas-kernel-bugfix` skills carry the longer per-patch checklists.
+`/openbsd-kernel-bugfix`, and `/asterinas-kernel-bugfix` skills carry the longer per-patch
+checklists.
 
 ## Layout
 
@@ -11,34 +12,41 @@ and `/asterinas-kernel-bugfix` skills carry the longer per-patch checklists.
 |---|---|
 | `kernel/linux/` | Linux kernel tree under test. Built by `make linux`; config has KASAN, UBSAN, PROVE_LOCKING, KCOV, FAULT_INJECTION on. |
 | `kernel/freebsd/` | FreeBSD (`freebsd-src`) kernel tree under test. Cross-built by `make freebsd` (outputs to `kernel/freebsd/build/dist/boot/kernel`) and installed into a VM image by `make freebsd-install`. |
+| `kernel/openbsd/` | OpenBSD (`openbsd/src`) kernel tree under test. Built by `make openbsd` (outputs `bsd` and unstripped `bsd.gdb` to `kernel/openbsd/obj`) and installed into a VM image by `make openbsd-install`. |
 | `kernel/asterinas/` | Asterinas (`asterinas`) Rust framekernel tree under test. Built by `make asterinas` (outputs `bzImage` and unstripped `vmlinux` to `kernel/asterinas/`) and installed into a VM image by `make asterinas-install`. |
-| `syzkaller/` | syzkaller checkout; host binaries in `syzkaller/bin/` (`syz-crush`, `syz-symbolize`, ...) and target binaries in `syzkaller/bin/linux_amd64/` and `syzkaller/bin/freebsd_amd64/`. Built by `make syzutils-linux` / `make syzutils-freebsd` / `make syzutils-asterinas`. |
+| `syzkaller/` | syzkaller checkout; host binaries in `syzkaller/bin/` (`syz-crush`, `syz-symbolize`, ...) and target binaries in `syzkaller/bin/linux_amd64/`, `syzkaller/bin/freebsd_amd64/`, and `syzkaller/bin/openbsd_amd64/`. Built by `make syzutils-linux` / `make syzutils-freebsd` / `make syzutils-openbsd` / `make syzutils-asterinas`. |
 | `config/linux/repro.cfg` | Linux syz-manager/syz-crush config **template**; `__WORKDIR__` / `__KERNEL__` / `__TRIXIE__` / `__SYZKALLER__` are placeholders to resolve into a working copy. |
 | `config/freebsd/repro.cfg` | FreeBSD syz-manager/syz-crush config **template**; `__WORKDIR__` / `__KERNEL_OBJ__` / `__KERNEL_SRC__` / `__IMAGE__` / `__SSHKEY__` / `__SYZKALLER__` are placeholders to resolve into a working copy. |
 | `config/freebsd/freebsd.config` | Default FreeBSD kernel config (`COVERAGE`, `KCOV`, `KASAN`, `DIAGNOSTIC`, `TCPHPTS`, `RATELIMIT`). |
+| `config/openbsd/repro.cfg` | OpenBSD syz-manager/syz-crush config **template**; `__WORKDIR__` / `__KERNEL_OBJ__` / `__KERNEL_SRC__` / `__IMAGE__` / `__SSHKEY__` / `__SYZKALLER__` are placeholders to resolve into a working copy. |
+| `config/openbsd/openbsd.config` | Default OpenBSD kernel config (`GENERIC.MP` + `kcov`, `KQUEUE_DEBUG`, `SPLASSERT_WATCH`, `VFSLCKDEBUG`, `WITNESS`, `WITNESS_LOCKTRACE`, `WITNESS_WATCH`). |
 | `config/asterinas/asterinas.toml` | Default Asterinas TOML build config (`kcov = false`, `kasan = false`, `debug-assertions = true`, `overflow-checks = true`); enable `kcov` / `kasan` in the TOML when testing a KCOV/KASAN-patched tree. |
 | `scripts/linux/` | Linux helpers: `qemu.sh` (boot), `exec-c.sh` / `exec-syz.sh` (run reproducer in the VM), `symbolize.sh`, `create-image.sh`. |
 | `scripts/freebsd/` | FreeBSD helpers: `build.sh` (cross-build or native build), `install-kernel.py` (install built kernel into a QCOW2 image or overlay), `create-image.py` (create FreeBSD VM image), `build-binary.py` (build `syzkaller/bin/freebsd_amd64/*` inside a VM), `qemu.sh`, `exec-c.sh`, `exec-syz.sh`, `symbolize.sh`, `prog2c.sh`. |
+| `scripts/openbsd/` | OpenBSD helpers: `build.sh` (build `bsd` + `bsd.gdb` via OpenBSD build VM on Linux or natively on OpenBSD), `install-kernel.py` (install `/bsd` into a QCOW2 image or overlay), `create-image.py` (create OpenBSD VM image), `build-binary.py` (build `syzkaller/bin/openbsd_amd64/*` inside a VM), `qemu.sh`, `exec-c.sh`, `exec-syz.sh`, `symbolize.sh`, `prog2c.sh`, `extract-prog.py`. |
 | `scripts/asterinas/` | Asterinas helpers: `build.sh` (build `bzImage` + `vmlinux`), `install-kernel.sh` (install `bzImage` into a raw disk image or sparse copy), `create-image.sh` (create/update NixOS VM image and scratch disks), `qemu.sh`, `exec-c.sh`. |
 
-Everything else — VM images and keys (`image/debian/`, `image/freebsd/`, `image/asterinas/`),
+Everything else — VM images and keys (`image/debian/`, `image/freebsd/`, `image/openbsd/`, `image/asterinas/`),
 reproducers (`repro/`), boot logs, exported patches (`patch/`), mail (`email/`) —
 is untracked and its layout is not fixed. Read the Makefile and `scripts/` for the paths
 actually in use rather than assuming; other kernel checkouts or images may exist outside
-this repository, but `kernel/linux/`, `kernel/freebsd/`, and `kernel/asterinas/` here are
+this repository, but `kernel/linux/`, `kernel/freebsd/`, `kernel/openbsd/`, and `kernel/asterinas/` here are
 the trees under test.
 
 ## Hard rules
 
 - **Never claim a bug is fixed without evidence.** "Fixed" means the kernel built (and for
-  FreeBSD and Asterinas, was installed into the tested VM image) and the reproducer no
+  FreeBSD, OpenBSD, and Asterinas, was installed into the tested VM image) and the reproducer no
   longer triggers the crash. Anything less gets reported as what it is: not built, not
   installed, not run, or ran differently.
 - Do not modify or delete VM images, SSH keys, saved crash artifacts, or exported
   patches unless asked. They are untracked and there is no second copy. For FreeBSD
   testing, prefer installing kernels into a copy-on-write QCOW2 overlay via
   `FREEBSD_OVERLAY=repro/freebsd-test.qcow2 make freebsd-install` (or
-  `scripts/freebsd/install-kernel.py -o ...`); for Asterinas testing, prefer installing
+  `scripts/freebsd/install-kernel.py -o ...`); for OpenBSD testing, prefer installing
+  kernels into a copy-on-write QCOW2 overlay via
+  `OPENBSD_OVERLAY=repro/openbsd-test.qcow2 make openbsd-install` (or
+  `scripts/openbsd/install-kernel.py -o ...`); for Asterinas testing, prefer installing
   kernels into a sparse image copy via `ASTERINAS_OVERLAY=repro/asterinas-test.img make asterinas-install`
   (or `scripts/asterinas/install-kernel.sh -o ...`) so base images stay untouched.
 - When answer the user, explain the root cause of the issue, or write the patch commit
@@ -55,6 +63,11 @@ make syzutils-linux      # rebuild Linux host + target syzkaller binaries (alias
 make freebsd             # cross-build FreeBSD kernel into kernel/freebsd/build/dist/boot/kernel
 make freebsd-install     # install built kernel into $(FREEBSD_IMAGE) (or $(FREEBSD_OVERLAY))
 make syzutils-freebsd    # build host syzkaller tools + bin/freebsd_amd64 inside a FreeBSD VM
+
+# OpenBSD
+make openbsd             # build OpenBSD bsd + bsd.gdb into kernel/openbsd/obj
+make openbsd-install     # install built bsd into $(OPENBSD_IMAGE) (or $(OPENBSD_OVERLAY))
+make syzutils-openbsd    # build host syzkaller tools + bin/openbsd_amd64 inside an OpenBSD VM
 
 # Asterinas
 make asterinas           # build Asterinas bzImage + unstripped vmlinux into kernel/asterinas/
@@ -98,6 +111,19 @@ scripts/freebsd/exec-syz.sh                          # run repro/repro.syz under
 scripts/freebsd/symbolize.sh                         # parse/extract crash reports from repro/kernel.log
 ```
 
+OpenBSD:
+```bash
+# Like FreeBSD, OpenBSD boots /bsd from the disk image rather than -kernel.
+# After `make openbsd`, install into a QCOW2 overlay before booting:
+scripts/openbsd/install-kernel.py -i image/openbsd/openbsd.qcow2 -o repro/openbsd-test.qcow2
+
+scripts/openbsd/qemu.sh -i repro/openbsd-test.qcow2  # boots VM (-snapshot), ssh on port 56736,
+                                                     # serial console teed to repro/kernel.log
+scripts/openbsd/exec-c.sh                            # scp + compile (cc) + run repro/repro.c
+scripts/openbsd/exec-syz.sh                          # run repro/repro.syz under openbsd_amd64/syz-execprog
+scripts/openbsd/symbolize.sh                         # symbolize repro/kernel.log against bsd.gdb
+```
+
 Asterinas:
 ```bash
 # QEMU boots Asterinas via OVMF UEFI from the GPT disk image.
@@ -124,6 +150,10 @@ Before trusting a `syz-crush` result, check the manager config:
 - **FreeBSD**: `image` must be the `.qcow2` image (or overlay) into which you installed
   the kernel you just built, `sandbox` should be `"none"` unless reproducing under
   `"setuid"`, and `syzkaller/bin/freebsd_amd64/` must exist.
+- **OpenBSD**: `image` must be the `.qcow2` image (or overlay) into which you installed
+  `/bsd`, `kernel_obj` must point to `kernel/openbsd/obj` (containing `bsd.gdb`),
+  `kernel_src` to `kernel/openbsd`, `sandbox` should be `"none"` unless reproducing under
+  `"setuid"`, and `syzkaller/bin/openbsd_amd64/` must exist.
 - **Asterinas**: `image` must be the raw `.img` file (or copy) into which you installed
   the `bzImage` you just built, `kernel_obj` and `kernel_src` must point to the matching
   `kernel/asterinas` tree containing `vmlinux`, and `syzkaller/` must include Asterinas
@@ -135,6 +165,9 @@ Before trusting a `syz-crush` result, check the manager config:
   output is dumped after a crash (see README.md).
 - **FreeBSD**: use `printf()` or `KTR` (`CTR*`) for serial/panic diagnostics; KDB prints
   symbolic stack backtraces directly on panic/trap.
+- **OpenBSD**: use `printf()` or `db_printf()` for serial/panic diagnostics; DDB prints
+  symbolic stack backtraces (`Stopped at ...`) on panic/trap (keep `ddb.panic=1` with
+  `ddb.max_width=0` and `ddb.max_line=0` so stack traces do not wrap or paginate).
 - **Asterinas**: use `ostd::early_println!()` (or `log::error!()`, since default
   `loglevel=error`) for serial console diagnostics; pass `--log-level info` (or `debug`)
   to `scripts/asterinas/build.sh` when broader subsystem logs are needed.
@@ -160,14 +193,18 @@ Before trusting a `syz-crush` result, check the manager config:
 - Smallest fix that closes the proven hole. No drive-by cleanups, no renames outside
   the failing path, no behavior changes the report does not justify.
 - Respect UAPI/ABI, locking order (Linux lockdep/RCU; FreeBSD WITNESS/sx/mtx/epoch/UMA;
+  OpenBSD WITNESS/`KERNEL_LOCK`/`NET_LOCK`/rwlock/mutex/SMR/pool;
   Asterinas `SpinLock`/`Mutex`/`RwLock`/`RwMutex` and IRQ/preempt guards), allocation
-  context (`M_NOWAIT` vs `M_WAITOK` on FreeBSD; `GFP_*` on Linux), and error paths.
+  context (`M_NOWAIT`/`PR_NOWAIT` vs `M_WAITOK`/`PR_WAITOK` on FreeBSD/OpenBSD; `GFP_*` on Linux), and error paths.
 - **Linux**: run `kernel/linux/scripts/checkpatch.pl --strict` on the patch before
   handing it over. Export each revision as `vN-0001-<subject>.patch` and keep the older
   ones.
 - **FreeBSD**: follow FreeBSD `style(9)` (tabs, indentation, declarations at block top,
   no C++ comments in C files) and FreeBSD Phabricator / Bugzilla / commit-message
   conventions (`Fixes:`, `MFC after:`, `Reported by:`, `Reviewed by:`).
+- **OpenBSD**: follow OpenBSD `style(9)` (KNF: 8-column tabs, declarations at block top,
+  no C++ comments in C files) and `tech@openbsd.org` / `bugs@openbsd.org` patch
+  conventions (`ok` trailers, concise commit prose).
 - **Asterinas**: respect the framekernel safety boundary (`unsafe` is strictly confined to
   `ostd/`; `kernel/` forbids `unsafe`), return appropriate `Errno` values instead of
   panicking on untrusted input, and format with `rustfmt` (`make format` / `make check` in
@@ -191,10 +228,11 @@ plain language, one idea per sentence, each term explained where it first appear
 ## Reporting back
 
 Every hand-off states: files changed, the root cause in one or two sentences, the exact
-status of `make linux`, `make freebsd` + `make freebsd-install`, or `make asterinas` +
-`make asterinas-install`, the exact status of the reproducer run (including how long it
-ran), and anything left unverified. If validation could not run — missing image, missing
-reproducer, misconfigured manager config — say so instead of implying it passed.
+status of `make linux`, `make freebsd` + `make freebsd-install`, `make openbsd` +
+`make openbsd-install`, or `make asterinas` + `make asterinas-install`, the exact status
+of the reproducer run (including how long it ran), and anything left unverified. If
+validation could not run — missing image, missing reproducer, misconfigured manager config
+— say so instead of implying it passed.
 
 Write the hand-off the way Plain language demands: the verdict in the first line, one
 idea per sentence, no term left unexplained, and a plain statement of what was not
@@ -205,7 +243,7 @@ checked.
 ## Git Commit & Self-Containment Principles
 
 The rules below apply to commits in **this workspace repository** (upstream Linux,
-FreeBSD, and Asterinas kernel patches follow their own upstream conventions under
+FreeBSD, OpenBSD, and Asterinas kernel patches follow their own upstream conventions under
 `## Patches`).
 
 - **Atomic Commits (Keep Commits Small)**:
@@ -219,7 +257,7 @@ FreeBSD, and Asterinas kernel patches follow their own upstream conventions unde
   - Checking out any historical commit at any point in time must have consistent
     paths, valid configs (`config/*/*.cfg`, `config/*/*.toml`), clean script syntax
     (`bash -n`, `python3 -m py_compile`), and working `Makefile` targets without
-    breaking existing Linux, FreeBSD, or Asterinas analysis workflows.
+    breaking existing Linux, FreeBSD, OpenBSD, or Asterinas analysis workflows.
 
 - **No Numbered Content**:
   - Avoid numbered lists, numbered headings, and numbered step prefixes anywhere
