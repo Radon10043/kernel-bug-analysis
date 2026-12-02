@@ -8,6 +8,12 @@ FREEBSD_IMAGE ?= image/freebsd/freebsd.qcow2
 FREEBSD_DEV_IMAGE ?= $(if $(wildcard image/freebsd/dev.qcow2),image/freebsd/dev.qcow2,$(FREEBSD_IMAGE))
 FREEBSD_SSHKEY ?= image/freebsd/freebsd.id_rsa
 FREEBSD_OVERLAY ?=
+OPENBSD_SRC ?= kernel/openbsd
+OPENBSD_CONFIG ?= config/openbsd/openbsd.config
+OPENBSD_IMAGE ?= image/openbsd/openbsd.qcow2
+OPENBSD_DEV_IMAGE ?= $(if $(wildcard image/openbsd/dev.qcow2),image/openbsd/dev.qcow2,$(OPENBSD_IMAGE))
+OPENBSD_SSHKEY ?= image/openbsd/openbsd.id_rsa
+OPENBSD_OVERLAY ?=
 ASTERINAS_SRC ?= kernel/asterinas
 ASTERINAS_CONFIG ?= config/asterinas/asterinas.toml
 ASTERINAS_IMAGE ?= image/asterinas/asterinas.img
@@ -19,7 +25,7 @@ RUXOS_ARCH ?= x86_64
 RUXOS_SYZ_ARCH = $(if $(filter x86_64,$(RUXOS_ARCH)),amd64,$(if $(filter aarch64,$(RUXOS_ARCH)),arm64,$(RUXOS_ARCH)))
 RUXOS_HAS_EXECUTOR = $(and $(filter amd64 riscv64,$(RUXOS_SYZ_ARCH)),$(shell grep -s '^executor_ruxos:' syzkaller/Makefile))
 
-.PHONY: syzutils syzutils-linux syzutils-freebsd syzutils-asterinas syzutils-ruxos linux freebsd freebsd-install asterinas asterinas-install ruxos cleanrepro
+.PHONY: syzutils syzutils-linux syzutils-freebsd syzutils-openbsd syzutils-asterinas syzutils-ruxos linux freebsd freebsd-install openbsd openbsd-install asterinas asterinas-install ruxos cleanrepro
 
 syzutils: syzutils-linux
 
@@ -43,6 +49,14 @@ syzutils-freebsd:
 		--syzkaller syzkaller \
 		-j $(JOBS)
 
+syzutils-openbsd:
+	$(MAKE) -C syzkaller generate prog2c symbolize crush -j8
+	python3 scripts/openbsd/build-binary.py \
+		-i $(OPENBSD_DEV_IMAGE) \
+		-k $(OPENBSD_SSHKEY) \
+		--syzkaller syzkaller \
+		-j $(JOBS)
+
 linux:
 	$(MAKE) -C $(LINUX_SRC) CC="$(CC)" olddefconfig all -j$(JOBS)
 
@@ -58,6 +72,21 @@ freebsd-install:
 		-k $(FREEBSD_SSHKEY) \
 		-d $(FREEBSD_SRC)/build/dist \
 		$(if $(FREEBSD_OVERLAY),-o $(FREEBSD_OVERLAY))
+
+openbsd:
+	bash scripts/openbsd/build.sh \
+		-s $(OPENBSD_SRC) \
+		-c $(OPENBSD_CONFIG) \
+		-i $(OPENBSD_DEV_IMAGE) \
+		--key $(OPENBSD_SSHKEY) \
+		-j $(JOBS)
+
+openbsd-install:
+	python3 scripts/openbsd/install-kernel.py \
+		-i $(OPENBSD_IMAGE) \
+		-k $(OPENBSD_SSHKEY) \
+		-d $(OPENBSD_SRC)/obj \
+		$(if $(OPENBSD_OVERLAY),-o $(OPENBSD_OVERLAY))
 
 asterinas:
 	bash scripts/asterinas/build.sh \
