@@ -13,8 +13,13 @@ ASTERINAS_CONFIG ?= config/asterinas/asterinas.toml
 ASTERINAS_IMAGE ?= image/asterinas/asterinas.img
 ASTERINAS_SSHKEY ?= image/asterinas/asterinas.id_rsa
 ASTERINAS_OVERLAY ?=
+RUXOS_SRC ?= kernel/ruxos
+RUXOS_CONFIG ?= config/ruxos/ruxos.toml
+RUXOS_ARCH ?= x86_64
+RUXOS_SYZ_ARCH = $(if $(filter x86_64,$(RUXOS_ARCH)),amd64,$(if $(filter aarch64,$(RUXOS_ARCH)),arm64,$(RUXOS_ARCH)))
+RUXOS_HAS_EXECUTOR = $(and $(filter amd64 riscv64,$(RUXOS_SYZ_ARCH)),$(shell grep -s '^executor_ruxos:' syzkaller/Makefile))
 
-.PHONY: syzutils syzutils-linux syzutils-freebsd syzutils-asterinas linux freebsd freebsd-install asterinas asterinas-install cleanrepro
+.PHONY: syzutils syzutils-linux syzutils-freebsd syzutils-asterinas syzutils-ruxos linux freebsd freebsd-install asterinas asterinas-install ruxos cleanrepro
 
 syzutils: syzutils-linux
 
@@ -23,6 +28,12 @@ syzutils-linux:
 
 syzutils-asterinas:
 	$(MAKE) -C syzkaller generate execprog executor crush -j8
+
+syzutils-ruxos:
+	$(MAKE) -C syzkaller generate execprog prog2c symbolize crush -j8
+ifneq ($(RUXOS_HAS_EXECUTOR),)
+	$(MAKE) -C syzkaller TARGETOS=linux TARGETARCH=$(RUXOS_SYZ_ARCH) executor_ruxos
+endif
 
 syzutils-freebsd:
 	$(MAKE) -C syzkaller generate symbolize crush -j8
@@ -59,6 +70,13 @@ asterinas-install:
 		-i $(ASTERINAS_IMAGE) \
 		-k $(ASTERINAS_SRC) \
 		$(if $(ASTERINAS_OVERLAY),-o $(ASTERINAS_OVERLAY))
+
+ruxos:
+	bash scripts/ruxos/build.sh \
+		-s $(RUXOS_SRC) \
+		-c $(RUXOS_CONFIG) \
+		--arch $(RUXOS_ARCH) \
+		-j $(JOBS)
 
 cleanrepro:
 	find repro/ -type f ! -name '.gitkeep' ! -name '*.cfg' -delete
