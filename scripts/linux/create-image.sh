@@ -4,7 +4,7 @@
 
 # create-image.sh creates a minimal Debian Linux image suitable for syzkaller.
 
-set -eux
+set -euo pipefail
 
 # Create a minimal Debian distribution in a directory.
 PREINSTALL_PKGS=openssh-server,curl,tar,gcc,libc6-dev,time,strace,sudo,less,psmisc,selinux-utils,policycoreutils,checkpolicy,selinux-policy-default,firmware-atheros,debian-ports-archive-keyring
@@ -20,6 +20,7 @@ RELEASE=trixie
 FEATURE=minimal
 SEEK=2047
 PERF=false
+OUTPUT_DIR=""
 
 # Display help function
 display_help() {
@@ -27,21 +28,18 @@ display_help() {
     echo
     echo "   -a, --arch                 Set architecture (default: $ARCH)"
     echo "   -d, --distribution         Set on which Debian distribution to create (default: $RELEASE)"
+    echo "   -D, --dir, --output-dir    Directory in which to create image and keys (default: current directory)"
     echo "   -f, --feature              Check what packages to install in the image, options are minimal, full (default: $FEATURE)"
     echo "   -h, --help                 Display help message"
     echo "   -o, --output               Set output prefix (default: value of --distribution)"
     echo "   -p, --add-perf             Add perf support. Requires environment variable \$KERNEL pointing to kernel source tree"
     echo "   -s, --seek                 Image size in MB (default: $(($SEEK + 1)))"
     echo
-    echo "The chroot will be created in ./<output>, the final image will be created in ./<output>.img, and SSH keys will be named"
-    echo "./<output>.id_rsa[.pub]."
+    echo "The chroot will be created in <dir>/<output>, the final image in <dir>/<output>.img,"
+    echo "and SSH keys in <dir>/<output>.id_rsa[.pub]."
 }
 
-while true; do
-    if [ $# -eq 0 ];then
-        echo $#
-        break
-    fi
+while [ $# -gt 0 ]; do
     case "$1" in
         -h | --help)
             display_help
@@ -53,6 +51,10 @@ while true; do
             ;;
         -d | --distribution)
             RELEASE=$2
+            shift 2
+            ;;
+        -D | --dir | --output-dir)
+            OUTPUT_DIR=$2
             shift 2
             ;;
         -f | --feature)
@@ -85,6 +87,13 @@ while true; do
             ;;
     esac
 done
+
+if [ -n "$OUTPUT_DIR" ]; then
+    mkdir -p "$OUTPUT_DIR"
+    cd "$OUTPUT_DIR"
+fi
+
+set -x
 
 # Handle cases where qemu and Debian use different arch names
 case "$ARCH" in
@@ -174,7 +183,7 @@ if [ $FOREIGN = "true" ]; then
     sudo chroot $DIR /bin/bash -c "/debootstrap/debootstrap --second-stage"
 fi
 
-# Set some defaults and enable promtless ssh to the machine for root.
+# Set some defaults and enable promptless ssh to the machine for root.
 sudo sed -i '/^root/ { s/:x:/::/ }' $DIR/etc/passwd
 echo 'T0:23:respawn:/sbin/getty -L ttyS0 115200 vt100' | sudo tee -a $DIR/etc/inittab
 printf '\nauto eth0\niface eth0 inet dhcp\n' | sudo tee -a $DIR/etc/network/interfaces
