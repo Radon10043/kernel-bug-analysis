@@ -2,11 +2,12 @@
 name: linux-bug-report-email
 description: >-
   Write or review a Linux kernel bug report email for LKML and subsystem
-  mailing lists before sending a patch — resolving recipients via MAINTAINERS
-  and scripts/get_maintainer.pl, verifying crash excerpts and version tags,
+  mailing lists before sending a patch — resolving To/Cc recipients via
+  syz-symbolize (MAINTAINERS (TO)/(CC)) and scripts/get_maintainer.pl,
+  verifying crash excerpts and version tags,
   explaining the root cause in plain symptom-to-cause-to-impact order for
   readers unfamiliar with the subsystem, embedding a tab-preserved git diff,
-  and preparing reproducer/config attachments so the resulting lore.kernel.org
+  and preparing Google Drive artifact links so the resulting lore.kernel.org
   Message-ID can populate Closes: in linux-patch.
 ---
 
@@ -38,28 +39,52 @@ the user specifies another path.
 
 ## Headers and Version Verification
 
-- **Recipients (`To:` and `Cc:`)**: Resolve recipients from the current
-  `kernel/linux/MAINTAINERS` entry via `kernel/linux/scripts/get_maintainer.pl`
-  rather than from memory.  Address `To:` to the `M:` subsystem maintainer(s),
-  and `Cc:` relevant reviewers/maintainers, the subsystem `L:` mailing list,
-  and `linux-kernel@vger.kernel.org`.
-- **Subject**: Use the exact crash title (for example, `Subject: INFO: task hung
-  in lookup_open` or `Subject: BUG: KASAN: slab-out-of-bounds in ...`) and keep
-  it stable.
+- **Recipients (`To:` and `Cc:`)**: Generate `MAINTAINERS (TO):` and
+  `MAINTAINERS (CC):` via `./syzkaller/bin/syz-symbolize` (or
+  `scripts/linux/symbolize.sh`, recorded at the top of `<issue-dir>/report`)
+  against the target `kernel/linux` tree rather than from memory,
+  cross-checking with `kernel/linux/scripts/get_maintainer.pl` for display
+  names or when the crash title points to a generic wrapper outside the
+  faulting subsystem:
+  - **`To:`**: Entries from `MAINTAINERS (TO):` — subsystem maintainer(s) /
+    supporter(s) and the subsystem `L:` mailing list (or
+    `linux-kernel@vger.kernel.org` only when no subsystem list exists).
+  - **`Cc:`**: Entries from `MAINTAINERS (CC):` (reviewers and relevant
+    contributors), `linux-kernel@vger.kernel.org` (whenever a subsystem list is
+    in `To:`), and the sender's own `From:` address.
+  - **Comma-separate every address**: `syz-symbolize` prints space-separated Go
+    slices (`[addr1 addr2]`); always separate RFC 5322 header addresses with
+    `, `.
+- **Subject**: Prefix the exact crash title with `[Linux Kernel Bug] ` (for
+  example, `Subject: [Linux Kernel Bug] INFO: task hung in lookup_open` or
+  `Subject: [Linux Kernel Bug] BUG: KASAN: slab-out-of-bounds in ...`) and keep
+  the crash title portion verbatim.
+- **Greeting and opening paragraphs**: Open with `Hi Linux kernel developers and
+  maintainers,`, state the subsystem, issue type, release tag, and 12-char
+  commit SHA in a short paragraph, and put the trigger + privilege requirement
+  in a separate ≤5-line paragraph ending with `Below is the kernel report:`.
 - **Version and commit agreement**: Ensure the commit SHA named in the opening
   paragraph and the kernel version string inside the crash excerpt agree, with
   no unexplained `-NNNNN-g<sha>` or `-dirty` suffix.
-- **Frame spot-check**: Spot-check non-subsystem frames in the symbolized stack
-  trace (VFS, scheduler, locking, syscall entry) against that exact
-  `kernel/linux` checkout so line numbers match the reported tree.
-- **Trigger and privilege**: State in one clause how the bug is triggered and
+- **Trimmed excerpt and frame spot-check**: Trim noisy register dumps, `NMI
+  backtrace` blocks, and unrelated kernel threads (`khungtaskd`, idle workers)
+  so only the causal call trace(s) and relevant held-lock lines remain, and
+  spot-check non-subsystem frames against that exact `kernel/linux` checkout.
+- **Trigger and privilege**: State clearly how the bug is triggered and
   what privilege it requires (for example, `CAP_SYS_ADMIN` to mount a crafted
   or minimum-log filesystem image vs. an unprivileged syscall).
 
 ## Writing the Root Cause
 
-Order the root-cause analysis **symptom → cause → impact**, roughly one
-paragraph each:
+Introduce the section with a brief LLM-assistance disclaimer paragraph:
+
+    Following is the root cause analysis for this issue.  Note that the
+    analysis was performed with the assistance of an LLM, and we have tried
+    our best to ensure its accuracy.
+
+Then order the analysis **symptom → cause → impact**, keeping **every prose
+paragraph to at most five wrapped lines** (split multi-step causes across short
+paragraphs at natural logical boundaries rather than a wall of text):
 
 - **Symptom (what the report literally says, restated as a state)**: Open with
   the failing state shown by the splat — for example, "the WARNING triggers
@@ -72,9 +97,11 @@ paragraph each:
 - **Cause (why that state arises)**: Name the regressing commit as
   `commit <sha12> ("subject")` if there is one, then walk through the concrete
   mechanism carrying every precondition it depends on.
-- **Impact (what it costs)**: Describe the bad state left behind on a normal
-  production kernel (wedged directory/mount locks, memory corruption, leaked
-  dirty state) plus any crash under `panic_on_warn` or `hung_task_panic`.
+- **Impact (what it costs)**: Describe the concrete blocked operations or bad
+  state left behind (preventing directory access, freeze, and unmount; memory
+  corruption; leaked dirty state) and the actual reported symptom (for example,
+  `and triggering a hung-task report`), without speculative `panic_on_warn` or
+  `hung_task_panic` asides when those did not fire.
 
 Avoid chronological commit-log order (untrusted input → call chain → final
 symptom) in the report email: it forces a reader unfamiliar with the subsystem
@@ -86,6 +113,11 @@ to hold unknown internals in their head until the last sentence.
   and waypoint identifiers (`nilfs_palloc_freev()`, `nilfs_clean_segments()`,
   `-ENOENT`, wrapper helpers) in favor of plain-English clauses whenever
   nothing causal is lost.
+- **Prefer plain action verbs over subsystem noun-stacks.**  Replace opaque
+  internal modifiers (`multiplies the per-block extent-mapping log reservation`,
+  `permanent log reservation`) with concrete actions (`reserves log space for
+  every block in that total`, `log reservation`) whenever no precondition is
+  lost.
 - **Leave the reproducer's exact numbers for `linux-patch`'s commit message.**
   "A virtual block number the DAT file does not map" or "a small-block
   filesystem whose journal was sized near the mount-time minimum" belongs in
@@ -96,7 +128,7 @@ to hold unknown internals in their head until the last sentence.
 ## Compressing Without Breaking the Claim
 
 Every pass that shortens the analysis can quietly falsify it.  Re-read the
-faulting function in `kernel/linux` after every rewrite and watch for three
+faulting function in `kernel/linux` after every rewrite and watch for four
 recurring errors:
 
 - **Dropping a precondition widens the claim into a falsehood.**  "A locked
@@ -107,16 +139,21 @@ recurring errors:
 - **Reordering sentences reverses the source mechanism.**  Writing
   "`nilfs_copy_folio()` clears `BH_Dirty` ... and a warning is printed" puts
   the `WARN_ON` after the copy when in source it fires before.
+- **Swapping task subjects in multi-thread bugs.**  In hangs or races involving
+  two tasks, verify every sentence's subject against its stack trace so the
+  lock holder's blocking call (`The setxattr() task sleeps in ...`) is never
+  attributed to the waiting victim named in the crash title (`lookup_open()`).
 - **Elliptical transitions stop parsing.**  Standalone fragments like "One is."
-  or "One can be." across a sentence or paragraph break are opaque; write a
-  complete causal sentence ("That can happen because ...").
+  or subordinate fragments starting with "While at runtime, ..." without a main
+  clause fail to parse; write complete sentences ("Meanwhile, at runtime, ...").
 
-## Proposed Fix, Formatting Mechanics, and Attachments
+## Proposed Fix, Formatting Mechanics, and Artifact Links
 
-When a verified fix is ready in `kernel/linux`, include a brief paragraph
-explaining what the diff changes and how it was verified (only claiming builds,
-`checkpatch.pl` runs, or QEMU / `syz-crush` runs that actually happened),
-followed by the raw `git diff` output.
+When a verified fix is ready in `kernel/linux` (built, checked, and tested
+against the reproducer), introduce it in a single humble ≤5-line paragraph
+(`To fix this issue, we can ...:`) followed directly by the raw `git diff`
+output — omit build, `checkpatch.pl`, and `syz-crush` test-loop narrative from
+the email body.  If no fix has been verified yet, omit the diff section.
 
 Guard against the editing slips that routinely break plain-text LKML mails:
 
@@ -132,13 +169,21 @@ Guard against the editing slips that routinely break plain-text LKML mails:
 - **Maintain consistent person**: Use `we` / `our` (or `I` / `my`) consistently
   from greeting to sign-off; never let a hand-edited sentence drift to "on my
   machine" inside a mail that says "we" everywhere else.
+- **Keep prose paragraphs short (at most five wrapped lines each)**: Break
+  opening problem reports, multi-step root-cause explanations, impact
+  summaries, and fix/verification notes at natural logical boundaries so no
+  prose paragraph exceeds five lines at 72–75 columns.
 - **Use two spaces after a full stop** throughout prose paragraphs and wrap
   prose lines cleanly around 72–75 columns.
-- **Call out attachments and disclose LLM assistance**: Reference the `.config`
-  and reproducer artifacts (`repro.c` / `repro.syz` and any required image
-  setup) with an explicit `[TODO: ...]` placeholder if the user still needs to
-  attach or upload them, never invent URLs, and disclose LLM assistance plainly
-  before the closing salutation.
+- **Link artifacts via Google Drive instead of large attachments**: Because
+  `vger.kernel.org` rejects large MIME attachments, share console output,
+  `.config`, and the reproducer via a Google Drive folder link block before
+  `Best regards,` (using `[TODO: Google Drive folder URL]` until the user
+  provides the real link — never invent URLs):
+
+      The kernel console output, kernel config, and C reproducer are available
+      on Google Drive:
+      [TODO: Google Drive folder URL]
 
 ## Hand-Off to `linux-patch` After Sending
 
@@ -152,22 +197,31 @@ Once the mail is sent and archived on `lore.kernel.org`:
 
 ## Audit Checklist
 
-- Recipients were resolved from current `MAINTAINERS` / `get_maintainer.pl`,
-  not from memory.
-- `Subject:` matches the exact crash title.
+- `To:` and `Cc:` were populated from `syz-symbolize`'s `MAINTAINERS (TO):` /
+  `MAINTAINERS (CC):` output (cross-checked with `get_maintainer.pl` on the
+  faulting subsystem, `linux-kernel@vger.kernel.org` and sender in `Cc:`, and
+  every address separated by `, `), not from memory.
+- `Subject:` uses `[Linux Kernel Bug] <exact crash title>`.
 - The named commit SHA and the crash excerpt's kernel version string agree,
-  with no unexplained `-NNNNN-g<sha>` suffix.
+  with no unexplained `-NNNNN-g<sha>` suffix, and register/NMI/unrelated-task
+  noise is trimmed from the excerpt.
 - Non-subsystem stack frames in the excerpt were spot-checked against that
   `kernel/linux` tree.
 - One clause states how the bug is triggered and what privilege is required.
 - Root-cause prose follows **symptom → cause → impact**, names only functions
   that carry a step of the story, keeps every precondition intact, and leaves
   reproducer-specific numbers for the patch commit message.
+- Plain action verbs replace internal subsystem noun-stacks, and multi-task
+  bugs verify each sentence's subject against that task's call trace.
 - No ```` ``` ```` fences and no body `---` appear anywhere in the mail.
 - Any included diff uses real tabs (`^I` in `cat -A`) and is byte-identical to
   `git diff` on `kernel/linux`.
+- Every prose paragraph (problem report, root-cause steps, impact, fix, and
+  closing) stays within five wrapped lines at 72–75 columns.
 - Person (`we`/`our` or `I`/`my`) is consistent from greeting to closing line,
   with two spaces after every sentence-ending full stop.
-- LLM assistance is disclosed, no links are invented, and any `[TODO: ...]`
-  attachment placeholders are called out at hand-off.
-- Every build, `checkpatch.pl`, or reproduction claim in the mail actually ran.
+- The 3-line LLM disclaimer appears once before the root-cause analysis, no
+  URLs are invented, and any `[TODO: Google Drive folder URL]` placeholder is
+  called out at hand-off.
+- Any included diff was actually built and verified before embedding (without
+  cluttering the email body with build/`checkpatch.pl`/`syz-crush` prose).
