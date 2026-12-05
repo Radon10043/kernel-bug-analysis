@@ -111,7 +111,7 @@ x86_64-linux-musl-gcc -O2 -Wno-stringop-overflow -fPIE -pie -mno-red-zone \
 - **Standalone clean-kernel reproducer execution**:
   - Compile standalone C (`gcc -static -pthread -O2`, or cross-compiler `<arch>-linux-gnu-gcc -static -pthread -O2`) and run via `scripts/linux/exec-c.sh` (or run `.syz` via `scripts/linux/exec-syz.sh` with worker-isolated SSH/QMP ports). Note that `/dev/loop*` IS native on upstream Linux whenever `CONFIG_BLK_DEV_LOOP=y`.
 - **Symbolization and patch rules**:
-  - Capture stdout directly (`"${SYZKALLER_DIR:-./syzkaller}/bin/syz-symbolize" -os=linux -arch=<amd64|arm64|riscv64|arm> -kernel_obj="$WORKSPACE/kernel/linux" -kernel_src="$WORKSPACE/kernel/linux" "$ISSUE_DIR/kernel.log" | tr -d '\r' >"$ISSUE_DIR/report"`; avoid relying on `-outdir` alone as in `scripts/linux/symbolize.sh`, which writes unsymbolized files).
+  - Symbolize with `scripts/linux/symbolize.sh -l "$ISSUE_DIR/kernel.log" --output "$ISSUE_DIR/report"` (or `"${SYZKALLER_DIR:-./syzkaller}/bin/syz-symbolize" -os=linux -arch=<amd64|arm64|riscv64|arm> -kernel_obj="$WORKSPACE/kernel/linux" -kernel_src="$WORKSPACE/kernel/linux" "$ISSUE_DIR/kernel.log" | tr -d '\r' >"$ISSUE_DIR/report"`).
   - Respect UAPI/ABI, RCU grace periods, lockdep ordering, `GFP_KERNEL` vs `GFP_ATOMIC` context, and refcount lifetimes; verify diffs with `git -C kernel/linux apply --check` and `kernel/linux/scripts/checkpatch.pl --strict --no-signoff`.
 
 ## Android
