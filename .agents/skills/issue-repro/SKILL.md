@@ -18,8 +18,8 @@ Use this skill to turn raw syzkaller fuzzing outputs into self-contained, indepe
 
 It complements per-OS bugfix and upstream reporting skills:
 
-- **Kernel bugfix skills** (`linux-kernel-bugfix`, `freebsd-kernel-bugfix`, `asterinas-kernel-bugfix`): Use when applying a patch into `kernel/<os>`, rebuilding and installing the patched kernel, and proving in QEMU or `syz-crush` that the reproducer no longer triggers the crash.
-- **Upstream reporting skills** (`asterinas-bug-report`, `kernel-bug-report-email`, `kernel-commit-message`): Use when turning a verified `<hash>/` package into an upstream GitHub issue, mailing-list bug report, or patch series.
+- **Kernel bugfix and patch skills** (`linux-patch`, `freebsd-kernel-bugfix`, `openbsd-kernel-bugfix`, `asterinas-kernel-bugfix`): Use when applying a patch into `kernel/<os>`, rebuilding and installing the patched kernel, proving in QEMU or `syz-crush` that the reproducer no longer triggers the crash, and exporting verified patch files.
+- **Upstream reporting skills** (`linux-bug-report-email`, `asterinas-bug-report`): Use when turning a verified `<hash>/` package into an upstream LKML bug report email or GitHub issue.
 
 Consult these bundled resources as needed:
 
