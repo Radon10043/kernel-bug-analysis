@@ -7,32 +7,45 @@ who has never seen the reproducer must be able to read the commit message alone
 and answer: what assumption did the code make, what broke it, and why is the
 fix placed where it is.
 
-One more question belongs to the maintainer applying the patch and to stable
-maintainers downstream: what does this bug do to a user, and is it worth a
-backport?  Andrew Morton asked for both explicitly when applying an `ocfs2` fix
-("When fixing a bug please always describe the userspace-visible effects of
-that bug" and "Tell us whether it's some LLM-found-this theoretical thing or
-whether it's affecting you in the real world").
+One more question belongs to the maintainer applying the patch: what does this
+bug actually do to a user, and how is it reached?  State the concrete
+user-visible effect and trigger conditions directly; leave discovery provenance
+to `Closes:` and backport routing to `Cc: stable@vger.kernel.org` rather than
+adding fuzzer or stable-tree meta-commentary in prose.
 
-## Write It Short the First Time
+## Write It Plain and Short
 
-The failure mode of a first draft is not vagueness — it is length.  Aim for
-**five paragraphs, roughly 30–40 lines of log**, readable start to finish by a
-kernel developer who has never opened this filesystem or driver.
+The failure mode of a first draft is not vagueness — it is length and jargon.
+Aim for a **distilled ~20–35 lines of body**, written in **plain, everyday
+English** so a kernel developer who has never opened this filesystem or driver
+understands it on first read:
 
-Apply two tests to every sentence before keeping it:
-
-- **Does deleting it weaken the proof that the bug is real?**  If not, delete
-  it.
-- **Would a reader outside this subsystem have to look something up to parse
-  it?**  If yes, explain the concept in half a clause or cut the sentence.
+- **Use plain words and concrete action verbs**: Prefer simple actions (`moves
+  buffers to a local dispose list`, `reserves log space for every block`) over
+  subsystem noun-stacks and parenthetical struct-hierarchy dumps.  Explain any
+  required subsystem term in half a plain clause where it first appears.
+- **Cap every prose paragraph at five wrapped lines**: Keep **every prose
+  paragraph to at most five lines** at 72–75 columns.  When a multi-step
+  mechanism or impact summary needs more room, split it into two short ≤5-line
+  paragraphs at a natural logical boundary instead of writing an 8–12 line
+  wall of text.
+- **Keep one idea per sentence and cut filler**: Apply two tests to every
+  sentence before keeping it:
+  - **Does deleting it weaken the proof that the bug or fix is real?**  If not,
+    delete it.
+  - **Would a reader outside this subsystem have to look something up to parse
+    it?**  If yes, rewrite it in plain words or cut the sentence.
 
 Trim these recurring items out of drafts:
 
 - **The reproducer's itinerary**: Which ioctl argument, mount path, loop
   device, or intermediate errno appeared along the way.  Keep the *mechanism*,
-  drop the trip.  (Keep the single provenance clause "Found by our syzkaller
-  run, reproducer in the report".)
+  drop the trip.
+- **Fuzzer provenance and stable-tree pitches**: Drop "Found by our syzkaller
+  run...", "reproducer in the report, not seen in production", and "Stable
+  trees want this fix because...".  `Closes:` already links to the report and
+  reproducer, and `Cc: stable@vger.kernel.org` plus the stated user-visible
+  impact speak for themselves.
 - **Waypoint function names**: `nilfs_ioctl_free_vblocknrs()` calling
   `nilfs_palloc_freev()` is navigation, not evidence.  Name only the functions
   that make or break the assumption.
@@ -43,10 +56,11 @@ Trim these recurring items out of drafts:
   (`u32 underflow reaching nearly 4 GB`, or `1,228,800-byte reservation
   exceeding the 1,204,224-byte journal`), otherwise leave it out.
 
-## Five-Part Shape
+## Logical Order
 
-Include these parts in order, using two spaces after full stops and wrapping
-every body line at **≤75 columns** (after 8-column tab expansion):
+Cover these parts in order, using two spaces after full stops, wrapping every
+body line at **≤75 columns** (after 8-column tab expansion), and keeping
+**every prose paragraph to at most five wrapped lines**:
 
 - **Subject**: `subsys: <imperative phrase>`, under 75 characters, no trailing
   period.  Name the change rather than the symptom (`gfs2: reject rgrp bitmaps
@@ -63,20 +77,17 @@ every body line at **≤75 columns** (after 8-column tab expansion):
   on-disk or userspace field and the helper that consumes it before validating.
   For a regression, cite `commit <sha12> ("subject")`.  State the two or three
   code facts that produce the invalid state and the concrete consequence.
-- **Impact, reach, provenance, and `Cc: stable`**: Cover three points in two or
-  three sentences, plus stable rationale when applicable:
-  - **Effect**: What happens to a machine running a production kernel built
-    *without* KASAN/UBSAN (memory corruption, crash, data loss, permanent
-    directory/lock hang, or debug-only `WARN_ON`).  When a sanitiser or
-    hung-task title names a secondary victim or mislabels a linear overrun on a
-    freed page as use-after-free, clarify that in one sentence here.
-  - **Reach**: What privilege or setup is required (`CAP_SYS_ADMIN` to mount a
-    crafted/minimum-log image vs. an unprivileged syscall on a default mount).
-  - **Provenance**: Fuzzer vs. production, and whether a reproducer exists
-    ("Found by our syzkaller run with a standalone C reproducer in the report,
-    not seen in production").
-  - **`Cc: stable` rationale**: One clause explaining why stable trees want the
-    backport (or omit `Cc: stable@vger.kernel.org` when it does not qualify).
+- **Impact and reach**: Cover two points concisely without fuzzer or
+  stable-tree meta-commentary:
+  - **Effect**: What happens to a machine running a production kernel (memory
+    corruption, crash, data loss, permanent directory/lock hang, or leaked
+    inconsistent state), plus the reported sanitiser or assertion splat when
+    relevant.  When a sanitiser or hung-task title names a secondary victim or
+    mislabels a linear overrun on a freed page as use-after-free, clarify that
+    in one sentence here.
+  - **Reach**: What privilege, configuration, or concurrent operation triggers
+    the bug (`CAP_SYS_ADMIN` to mount a crafted/minimum-log image, an
+    unprivileged syscall, or unmount racing with slab reclaim).
 - **The fix in imperative mood**: One or two imperative sentences ("Use ...",
   "Subtract ...", "Reject ...").  Drop "we can", "this patch", and "in order to
   fix this issue".  If a reviewer would ask why the check sits *here* rather
@@ -186,61 +197,59 @@ Watch for two `Fixes:` traps:
   to `@signature_tags`, confirm that `--ignore BAD_SIGN_OFF` produces `0 errors,
   0 warnings, 0 checks` so no real formatting issue hides behind it.
 
-## Revisions (`v2+`) and Submission Rules
+## Versioning and Submission Rules
 
-- Keep `Changes in vN:` **below the `---` line** (newest revision first,
-  preserving the full history of earlier revisions) so it stays out of git
-  history.  Use version-pinned `elixir.bootlin.com` links when referencing
+- **First version (`v1`) uses `[PATCH]`, not `[PATCH v1]`**: Omit `-v` on the
+  initial `git format-patch --base=<base-sha>` export and rename
+  `0001-<subject>.patch` to `<issue-dir>/v1-0001-<subject>.patch` so the
+  `Subject:` header reads `[PATCH] <subject>`.  Pass `-v N` (`Subject: [PATCH
+  vN] <subject>`) only for `v2` and later revisions, keeping all prior `v1`,
+  `v2`, ... files intact.
+- Keep `Changes in vN:` **below the `---` line** on `v2+` (newest revision
+  first, preserving the full history of earlier revisions) so it stays out of
+  git history.  Use version-pinned `elixir.bootlin.com` links when referencing
   source lines in revision notes.
-- Export every revision into the issue working directory as
-  `<issue-dir>/vN-0001-<subject>.patch` with
-  `git format-patch --base=<base-sha>` and keep prior `v1`, `v2`, ... patches.
-- Reserve `[PATCH vN RESEND]` strictly for patches **unmodified byte-for-byte**;
-  even reflowing a paragraph makes it `v(N+1)`.
+- Reserve `[PATCH RESEND]` / `[PATCH vN RESEND]` strictly for patches
+  **unmodified byte-for-byte**; even reflowing a paragraph makes it `v(N+1)`.
 - Send every revision as a **new top-level email thread** to the `M:`
   maintainer and `L:` list from `MAINTAINERS`.
 
 ## Worked Example
 
-Below is a complete message following the five-part shape (in the actual commit
-log, only the two-line code excerpt is tab-indented):
+Below is a complete message following the logical order with plain prose and
+≤5 lines per paragraph (in the actual commit log, only the two-line code
+excerpt is tab-indented):
 
 ```text
 nilfs2: clear folio dirty flag when copying back from the shadow map
 
-While garbage collection runs, nilfs2 keeps a shadow copy of the DAT
-metadata file's page cache so that it can roll the file back if GC
-fails.  The rollback has two steps: nilfs_clear_dirty_pages() drops the
-dirty state of the folios in the DAT cache, then nilfs_copy_back_pages()
-overwrites them with the saved contents.  The second step warns if it
-still finds a dirty folio, because the first step is supposed to have
-cleared every one of them:
+During garbage collection, nilfs2 keeps a shadow copy of the DAT
+metadata file's page cache so it can roll changes back if GC fails.
+nilfs_clear_dirty_pages() first clears dirty folios in the DAT cache,
+and nilfs_copy_back_pages() then overwrites them, warning if any
+destination folio is still dirty:
 
 	/* overwrite existing folio in the destination cache */
 	WARN_ON(folio_test_dirty(dfolio));
 
-Clearing has been best-effort since commit ca76bb226bf4 ("nilfs2: do not
-force clear folio if buffer is referenced"): nilfs_clear_folio_dirty()
-leaves a folio dirty if a buffer head under it is still busy.  Reading
-metadata creates such buffers.  nilfs_mdt_read_block() submits
-read-ahead for the blocks following the one it was asked for and waits
-only for that one, so the read-ahead buffers are still locked when it
-returns.  When the block size is smaller than the page size, several
-metadata blocks share a folio, so a single folio can hold both a dirty
-block and a locked read-ahead buffer.  Such a folio survives the
-clearing step, and the copy-back warns on it.
+Since commit ca76bb226bf4 ("nilfs2: do not force clear folio if buffer
+is referenced"), nilfs_clear_folio_dirty() skips clearing a folio when
+any buffer head on it is still busy.  Meanwhile, nilfs_mdt_read_block()
+starts read-ahead on following blocks without waiting, leaving those
+read-ahead buffers locked when it returns.
 
-The folio is left dirty with no dirty buffer under it, which no later
-segment construction cleans up, and on a kernel with panic_on_warn the
-WARNING takes the machine down.  Reaching it takes the GC ioctl on a
-mounted nilfs2 filesystem, asked to free a virtual block number the DAT
-file does not map.  Found by our syzkaller run, reproducer in the
-report, not seen in production; the fix is small and restores what the
-rollback path always assumed, so stable trees want it.
+When the block size is smaller than the page size, one folio holds
+multiple blocks and can contain both a dirty block and a locked
+read-ahead buffer.  Such a folio stays dirty past the clear step and
+triggers the WARN_ON() during copy-back.
 
-Use __nilfs_clear_folio_dirty() to clear the dirty flag of the
-destination folio before overwriting it, rather than making
-nilfs_clear_folio_dirty() force-clear busy buffer heads again.
+This leaves the folio dirty with no dirty buffer under it when the GC
+ioctl is asked to free an unmapped virtual block number on a mounted
+nilfs2 filesystem.
+
+Call __nilfs_clear_folio_dirty() on the destination folio before
+overwriting it in nilfs_copy_back_pages(), rather than making
+nilfs_clear_folio_dirty() force-clear busy buffers again.
 
 Fixes: ca76bb226bf4 ("nilfs2: do not force clear folio if buffer is referenced")
 Closes: https://lore.kernel.org/lkml/<message-id>/

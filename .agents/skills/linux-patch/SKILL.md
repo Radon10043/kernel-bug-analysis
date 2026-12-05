@@ -7,9 +7,10 @@ description: >-
   splats, lockdep warnings, hangs, UAFs, NULL dereferences, races, or
   regressions), verify the fix with `make linux` and `./syzkaller/bin/syz-crush`
   or QEMU (`scripts/linux/qemu.sh` + `exec-c.sh`/`exec-syz.sh`), craft or audit
-  the commit log and trailers (`Fixes:`, `Closes:`, `Cc: stable`, `Assisted-by:`,
-  `Signed-off-by:`), run `scripts/checkpatch.pl --strict`, and export patches
-  via `git format-patch --base=...`.
+  concise plain-language commit logs (≤5 lines per paragraph) and trailers
+  (`Fixes:`, `Closes:`, `Cc: stable`, `Assisted-by:`, `Signed-off-by:`), run
+  `scripts/checkpatch.pl --strict`, and export patches via
+  `git format-patch --base=...`.
 ---
 
 # Linux Kernel Patch
@@ -25,9 +26,10 @@ the target issue's working directory (`<issue-dir>/vN-0001-<subject>.patch`).
 Consult these bundled resources as part of the workflow:
 
 - [commit-message-guide.md](./references/commit-message-guide.md): Detailed
-  rules for the five-paragraph upstream commit message, impact/reach/provenance
-  justification, accuracy traps, `Fixes:` history verification, `checkpatch.pl`
-  edge cases, multi-revision changelogs, and a complete worked example.
+  rules for plain-language upstream commit messages, the ≤5-line paragraph cap,
+  user-visible impact and trigger reach, accuracy traps, `Fixes:` history
+  verification, `checkpatch.pl` edge cases, multi-revision changelogs, and a
+  complete worked example.
 - [verify_kernel_fix.sh](./scripts/verify_kernel_fix.sh): Single-command helper
   that runs `make linux` followed by either `./syzkaller/bin/syz-crush` or an
   isolated single-VM QEMU reproduction check.
@@ -100,29 +102,35 @@ Interpret verification strictly:
 ### Write the Upstream Commit Message
 
 Read [commit-message-guide.md](./references/commit-message-guide.md) before
-drafting or auditing the commit message.  Aim for **five paragraphs (~30–40
-body lines)** wrapped at **≤75 columns** (including tab-expanded code excerpts),
-in this order:
+drafting or auditing the commit message.  Write in **plain, everyday English**
+(short direct sentences, concrete action verbs, and no unexplained jargon or
+nested struct dumps) so a reader unfamiliar with the subsystem understands it
+on first read.  Keep the log tight and distilled (**~20–35 body lines**),
+wrapped at **≤75 columns** (including tab-expanded code excerpts), with **every
+prose paragraph capped at five wrapped lines** (split multi-step causes at
+natural logical boundaries), covering these parts in order:
 
 - **Subject**: `subsys: <imperative phrase>`, under 75 characters, no trailing
   period, naming the code change rather than the crash symptom, and kept
   **byte-identical across revisions**.
 - **The assumption + verbatim code excerpt**: Orient a stranger to what the
-  subsystem is doing in plain language, state what the code assumes, and quote
-  the exact 1–4 source lines (indented with tabs so 8-space expansion stays
-  ≤75 columns) that rely on that assumption.
+  subsystem is doing in plain words, state what the code assumes, and quote the
+  exact 1–4 source lines (indented with tabs so 8-space expansion stays ≤75
+  columns) that rely on that assumption.
 - **Why the assumption fails**: Name the unvalidated on-disk/userspace field
   (or regressing commit cited as `commit <sha12> ("subject")`), the helper that
   consumes or miscomputes it, and the concrete mechanism and numbers that
-  produce the bad state (without replaying reproducer trivia or stack dumps).
-- **User-visible impact, reach, provenance, and `Cc: stable`**: State what
-  happens on a production kernel without sanitisers (crash, memory corruption,
-  data loss, permanent lock/directory hang), what privilege or setup is needed
-  (`CAP_SYS_ADMIN` mount vs. unprivileged syscall), where the bug was found
-  (our syzkaller run vs. production, and that a reproducer is in the report),
-  and — when `Cc: stable@vger.kernel.org` is present — why stable trees want
-  it.  Correct misleading sanitiser titles (e.g., linear OOB landing on a freed
-  page reported as UAF) in one sentence here.
+  produce the bad state (splitting into two ≤5-line paragraphs if needed,
+  without replaying reproducer trivia or stack dumps).
+- **User-visible impact and trigger reach**: State what happens on a production
+  kernel (crash, memory corruption, data loss, permanent lock/directory hang)
+  and what privilege or workload triggers it (`CAP_SYS_ADMIN` mount vs.
+  unprivileged syscall).  Correct misleading sanitiser titles (e.g., linear OOB
+  landing on a freed page reported as UAF) in one sentence here.  Do **not**
+  include fuzzer/provenance meta-commentary ("Found by our syzkaller...", "not
+  seen in production") or `Cc: stable` pitches ("Stable trees want this fix
+  because...") — `Closes:` and `Cc: stable@vger.kernel.org` speak for
+  themselves.
 - **The fix in imperative mood**: State what the patch changes ("Subtract ...",
   "Reject ...") and justify placement (or why it is not a revert of `Fixes:`)
   if a reviewer would ask.
@@ -136,7 +144,8 @@ in this order:
   - `Closes: https://lore.kernel.org/<list>/<message-id>/` — never invent a
     URL; use an explicit `TODO-lore-link` placeholder and call it out at
     hand-off if the report mail has not been archived on lore yet.
-  - `Cc: stable@vger.kernel.org` — when justified in the commit body.
+  - `Cc: stable@vger.kernel.org` — when the user-visible impact warrants a
+    stable backport.
   - `Assisted-by: <Tool>:<model>` — disclosing the assisting tool and model.
   - `Signed-off-by: Name <email>` — matching the human author's git identity.
 
@@ -151,10 +160,19 @@ the exact base commit:
 ISSUE_DIR="$(realpath <issue-dir>)"
 git -C kernel/linux checkout -B fix/<topic>
 git -C kernel/linux commit -F commit.txt -- <files>
-git -C kernel/linux format-patch --base=<base-sha> -v 1 \
-    -o "$ISSUE_DIR" -1
-(cd kernel/linux && ./scripts/checkpatch.pl --strict \
-    "$ISSUE_DIR"/v1-0001-*.patch)
+
+# Initial submission (v1): omit -v so Subject: uses [PATCH] (not [PATCH v1]),
+# then save as v1-0001-<subject>.patch:
+PATCH_TMP="$(git -C kernel/linux format-patch --base=<base-sha> \
+    -o "$ISSUE_DIR" -1)"
+PATCH_FILE="$ISSUE_DIR/v1-$(basename "$PATCH_TMP")"
+mv "$PATCH_TMP" "$PATCH_FILE"
+
+# Follow-up revisions (v2+): pass -v N so Subject: uses [PATCH vN]:
+# PATCH_FILE="$(git -C kernel/linux format-patch --base=<base-sha> -v 2 \
+#     -o "$ISSUE_DIR" -1)"
+
+(cd kernel/linux && ./scripts/checkpatch.pl --strict "$PATCH_FILE")
 ```
 
 - Always run `checkpatch.pl --strict` **from inside `kernel/linux`** so it can
@@ -165,10 +183,13 @@ git -C kernel/linux format-patch --base=<base-sha> -v 1 \
 - Export each revision as `<issue-dir>/vN-0001-<subject>.patch` inside the
   issue working directory (alongside `<issue-dir>/report.eml` from
   `linux-bug-report-email`, keeping older `v1`, `v2`, ... files intact) unless
-  the user asks for another output path.  For `v2+`, place a `Changes in vN:`
-  changelog **below the `---` separator** (newest first, with version-pinned
-  `elixir.bootlin.com` links when referencing code) so revision notes stay out
-  of git history.
+  the user asks for another output path.  **For `v1`, omit `-v` from `git
+  format-patch` so the email header reads `Subject: [PATCH] ...` rather than
+  `[PATCH v1]`, and prefix the saved filename with `v1-`; only `v2` and later
+  use `-v N` (`Subject: [PATCH vN] ...`).**  For `v2+`, place a `Changes in
+  vN:` changelog **below the `---` separator** (newest first, with
+  version-pinned `elixir.bootlin.com` links when referencing code) so revision
+  notes stay out of git history.
 - If the commit message or diff changes after exporting, re-export immediately
   (and re-run `make linux` + verification if any code changed) so the `.patch`
   file never drifts from `kernel/linux`.
@@ -183,14 +204,17 @@ git -C kernel/linux format-patch --base=<base-sha> -v 1 \
 - `make linux` succeeded after the final code change.
 - `./syzkaller/bin/syz-crush` or QEMU single-VM reproduction ran against the
   freshly built `bzImage` and no longer triggered the bug.
-- Commit message follows the five-paragraph ≤75-column shape in
-  [commit-message-guide.md](./references/commit-message-guide.md), with
-  verbatim code excerpt, impact/reach/provenance, justified `Cc: stable`, and
-  `Fixes:` verified against `<sha>^`.
+- Commit message uses plain, distilled language, keeps **every prose paragraph
+  within five wrapped lines** at ≤75 columns, omits fuzzer/stable-tree
+  meta-commentary, and covers all parts in
+  [commit-message-guide.md](./references/commit-message-guide.md) (verbatim code
+  excerpt, user-visible impact and trigger reach, and `Fixes:` verified against
+  `<sha>^`).
 - Every trailer sits on its own line with `Signed-off-by:` last, no invented
   `Closes:` link, and any `TODO-lore-link` placeholder called out plainly.
-- `scripts/checkpatch.pl --strict` was run from inside `kernel/linux` on the
-  exported `vN-0001-<subject>.patch`.
+- Exported `<issue-dir>/vN-0001-<subject>.patch` uses `Subject: [PATCH]` (not
+  `[PATCH v1]`) for the first submission and `Subject: [PATCH vN]` for `v2+`,
+  and passed `scripts/checkpatch.pl --strict` run from inside `kernel/linux`.
 - Hand-off states the verdict in the first line, files changed, plain-language
   root cause, exact `make linux` / `checkpatch.pl` / reproducer status (with
   duration), remaining placeholders, and anything left unverified.
