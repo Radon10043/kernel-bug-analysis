@@ -23,13 +23,13 @@ ccache -M 50G
 make syzutils-linux
 
 # Create Debian VM image under image/debian/trixie/
-mkdir -p image/debian/trixie && (cd image/debian/trixie && ../../../scripts/linux/create-image.sh)
+scripts/linux/create-image.sh -D image/debian/trixie
 
 # Build Linux kernel
 make linux
 
 # Single-shot repro
-scripts/linux/qemu.sh
+scripts/linux/qemu.sh        # pass -g to enable GDB stub on 127.0.0.1:1234 (nokaslr)
 scripts/linux/exec-c.sh      # or scripts/linux/exec-syz.sh
 scripts/linux/symbolize.sh
 ```

@@ -2,9 +2,9 @@
 
 Workspace for analyzing and fixing Linux, FreeBSD, OpenBSD, and Asterinas kernel bugs found by
 syzkaller, and for preparing the resulting patches for upstream submission.
-Read this before touching anything; the `/linux-kernel-bugfix`, `/freebsd-kernel-bugfix`,
-`/openbsd-kernel-bugfix`, and `/asterinas-kernel-bugfix` skills carry the longer per-patch
-checklists.
+Read this before touching anything; the `/linux-patch`, `/linux-bug-report-email`,
+`/freebsd-kernel-bugfix`, `/openbsd-kernel-bugfix`, and `/asterinas-kernel-bugfix` skills carry
+the longer per-patch and reporting checklists.
 
 ## Layout
 
@@ -21,7 +21,7 @@ checklists.
 | `config/openbsd/repro.cfg` | OpenBSD syz-manager/syz-crush config **template**; `__WORKDIR__` / `__KERNEL_OBJ__` / `__KERNEL_SRC__` / `__IMAGE__` / `__SSHKEY__` / `__SYZKALLER__` are placeholders to resolve into a working copy. |
 | `config/openbsd/openbsd.config` | Default OpenBSD kernel config (`GENERIC.MP` + `kcov`, `KQUEUE_DEBUG`, `SPLASSERT_WATCH`, `VFSLCKDEBUG`, `WITNESS`, `WITNESS_LOCKTRACE`, `WITNESS_WATCH`). |
 | `config/asterinas/asterinas.toml` | Default Asterinas TOML build config (`kcov = false`, `kasan = false`, `debug-assertions = true`, `overflow-checks = true`); enable `kcov` / `kasan` in the TOML when testing a KCOV/KASAN-patched tree. |
-| `scripts/linux/` | Linux helpers: `qemu.sh` (boot), `exec-c.sh` / `exec-syz.sh` (run reproducer in the VM), `symbolize.sh`, `create-image.sh`. |
+| `scripts/linux/` | Linux helpers: `create-image.sh` (create Debian VM image), `qemu.sh` (boot with snapshot/QMP/HMP/GDB options), `exec-c.sh`, `exec-syz.sh`, `symbolize.sh`. |
 | `scripts/freebsd/` | FreeBSD helpers: `build.sh` (cross-build or native build), `install-kernel.py` (install built kernel into a QCOW2 image or overlay), `create-image.py` (create FreeBSD VM image), `build-binary.py` (build `syzkaller/bin/freebsd_amd64/*` inside a VM), `qemu.sh`, `exec-c.sh`, `exec-syz.sh`, `symbolize.sh`, `prog2c.sh`. |
 | `scripts/openbsd/` | OpenBSD helpers: `build.sh` (build `bsd` + `bsd.gdb` via OpenBSD build VM on Linux or natively on OpenBSD), `install-kernel.py` (install `/bsd` into a QCOW2 image or overlay), `create-image.py` (create OpenBSD VM image), `build-binary.py` (build `syzkaller/bin/openbsd_amd64/*` inside a VM), `qemu.sh`, `exec-c.sh`, `exec-syz.sh`, `symbolize.sh`, `prog2c.sh`, `extract-prog.py`. |
 | `scripts/asterinas/` | Asterinas helpers: `build.sh` (build `bzImage` + `vmlinux`), `install-kernel.sh` (install `bzImage` into a raw disk image or sparse copy), `create-image.sh` (create/update NixOS VM image and scratch disks), `qemu.sh`, `exec-c.sh`. |
@@ -91,11 +91,11 @@ at the result.
 
 Linux:
 ```bash
-scripts/linux/qemu.sh           # boots the freshly built bzImage, ssh on port 2324,
-                                # serial console teed to repro/kernel.log
+scripts/linux/qemu.sh           # boots the freshly built bzImage (-snapshot), ssh on port 2324,
+                                # serial console teed to repro/kernel.log (-g enables GDB stub)
 scripts/linux/exec-c.sh         # scp + compile + run repro/repro.c inside the VM
-scripts/linux/exec-syz.sh       # run repro/repro.syz under syz-execprog
-scripts/linux/symbolize.sh      # symbolize repro/kernel.log
+scripts/linux/exec-syz.sh       # run repro/repro.syz under linux_amd64/syz-execprog
+scripts/linux/symbolize.sh      # symbolize repro/kernel.log against vmlinux
 ```
 
 FreeBSD:
