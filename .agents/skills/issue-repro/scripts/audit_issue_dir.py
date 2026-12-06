@@ -63,6 +63,12 @@ NON_REPRO_DOC_RE = re.compile(
     r"does not trigger|cannot trigger|无法触发|不可达|未触发|未发生 Panic)",
     re.IGNORECASE,
 )
+ALREADY_FIXED_DOC_RE = re.compile(
+    r"(already[- ]fixed|fixed upstream|fixed in commit|"
+    r"fixed on\b[^\n]{0,80}\bbranch|resolved upstream|resolved in commit|"
+    r"已在上游修复|已在\S*分支修复|已修复)",
+    re.IGNORECASE,
+)
 SCOPED_KILL_MARKERS = (
     "hostfwd=",
     "guestfwd=",
@@ -716,6 +722,11 @@ def audit_readme_diffs(
 ) -> None:
     diffs = DIFF_BLOCK_RE.findall(readme_text)
     if not diffs:
+        if result.title_status == "non_panicking" and ALREADY_FIXED_DOC_RE.search(
+            readme_text
+        ):
+            result.diff_notes.append("already fixed upstream (no patch required)")
+            return
         result.errors.append("README.md contains no ```diff``` code block")
         return
 
@@ -904,11 +915,13 @@ def audit_single_issue(
                 result.errors.append(
                     "report has no TITLE: header (--require-title is enabled and hash not in --allow-non-repro)"
                 )
-            elif result.issue_hash not in allow_non_repro and not NON_REPRO_DOC_RE.search(
-                readme_text
+            elif (
+                result.issue_hash not in allow_non_repro
+                and not NON_REPRO_DOC_RE.search(readme_text)
+                and not ALREADY_FIXED_DOC_RE.search(readme_text)
             ):
                 result.errors.append(
-                    "report has no TITLE: header and README.md does not document clean-environment non-reproducibility"
+                    "report has no TITLE: header and README.md does not document clean-environment non-reproducibility or an upstream fix"
                 )
 
     if readme_text.strip():
@@ -973,7 +986,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         default=None,
         help=(
-            "Clean target kernel git repository for git apply --check "
+            "Clean target kernel git repository or worktree for git apply --check "
             "(defaults to kernel/<os>)"
         ),
     )
