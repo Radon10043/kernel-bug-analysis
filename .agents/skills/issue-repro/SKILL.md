@@ -102,7 +102,7 @@ Verify `head -n 1 "$ISSUE_DIR/report"` matches `TITLE: $(cat "$ISSUE_DIR/descrip
 
 ## Maintainer Branch Verification Before Reporting or Fixing
 
-Never send an upstream Linux bug report (`linux-bug-report-email`) or bug fix (`linux-patch`) based solely on an older mainline release tag in `kernel/linux`. Once clean reproduction and root-cause analysis identify the faulting subsystem source file(s), always test the reproducer and any proposed patch against the subsystem's active development branch fetched from `MAINTAINERS`:
+Never send an upstream Linux bug report (`linux-bug-report-email`) or bug fix (`linux-patch`) without first checking whether the faulting subsystem's active development branch fetched from `MAINTAINERS` already fixes the bug. Use the `MAINTAINERS` `T:` branch **only to verify whether the issue is still unfixed/reproducible upstream** (and to mention that reproduction in `report.eml`'s opening paragraph when the branch is ahead of mainline); keep `<hash>/kernel.log`, `<hash>/report`, `<hash>/README.md` root-cause/diff analysis, `linux-bug-report-email` report bodies/diffs, and `linux-patch` upstream patches grounded on the latest Linux mainline (`kernel/linux`):
 
 - **Resolve the subsystem `T:` Git tree and branch from `MAINTAINERS`**: Run `scripts/get_maintainer.pl` inside `kernel/linux` on the causal faulting file(s) (or on `patch.diff`), ignoring the catch-all `THE REST` (`torvalds/linux.git`) section whenever a specific subsystem section matches:
 
@@ -114,8 +114,8 @@ Never send an upstream Linux bug report (`linux-bug-report-email`) or bug fix (`
 
   - **Explicit branch in `T:`** (for example, `T: git git://git.kernel.org/pub/scm/linux/kernel/git/tytso/ext4.git dev`, `...jaegeuk/f2fs.git dev`, or `...kdave/linux.git for-next`): fetch and test that exact repository and branch.
   - **Repository URL without an explicit branch** (for example, `T: git git://git.kernel.org/pub/scm/fs/xfs/xfs-linux.git`): inspect `git ls-remote --symref "$REPO_URL" HEAD` and `git ls-remote --heads "$REPO_URL"` to select the subsystem's active development branch (`for-next`, `dev`, `next`, or remote `HEAD`).
-  - **Multiple `T:` trees for one subsystem** (for example, `net.git` and `net-next.git`, or `*-fixes` and `*-next`): test the active development/next branch to confirm the bug is not already fixed in queued patches, and also test the fixes branch when preparing a bugfix patch targeting it.
-  - **No subsystem Git `T:` entry** (only `THE REST`, or a `quilt` queue such as `mm`): verify against the latest `torvalds/linux` `master` and/or `linux-next` (or `akpm`'s `mm-unstable` / `mm-everything` for `mm/`), and state explicitly in `README.md` which fallback tree and branch were tested.
+  - **Multiple `T:` trees for one subsystem** (for example, `net.git` and `net-next.git`, or `*-fixes` and `*-next`): test the active development/next branch to confirm the bug is not already fixed in queued patches.
+  - **Behind-mainline (stale) or missing subsystem `T:` branch**: Check `git -C "$WORKSPACE/kernel/linux" rev-list --count HEAD.."$SUBSYS_REF"` (or commit dates/ancestry). If the subsystem branch is behind Linux mainline (`kernel/linux`) or no subsystem Git `T:` entry exists, skip testing/citing that stale `for-next`/`dev` branch and proceed on latest Linux mainline (`kernel/linux`).
   - **Transport fallback**: If `git://git.kernel.org/...` is blocked on port 9418, fetch the identical repository over `https://git.kernel.org/...`.
 
 - **Fetch, build, boot, and re-verify in an isolated worktree**: Leave the shared clean `kernel/linux` checkout untouched by fetching into a dedicated remote ref and creating a detached `git worktree` under `.workdir/linux/trees/` (outside `repro/`, so `make cleanrepro` never deletes worktree files):
@@ -137,11 +137,11 @@ LINUX_SRC="$MAINT_TREE" make linux
 ```
 
   - If `$MAINT_TREE` already exists from an earlier run, update it cleanly via `git -C "$MAINT_TREE" checkout --detach "$SUBSYS_REF"` (or recreate it after `git -C "$WORKSPACE/kernel/linux" worktree remove --force "$MAINT_TREE"`).
-  - Boot the maintainer-branch build with `scripts/linux/qemu.sh -k "$MAINT_TREE" --ssh-port "$SSH_PORT" -q "$QMP_PORT" -m "$MON_PORT" -l "$ISSUE_DIR/kernel.log"`, run the reproducer (`scripts/linux/exec-c.sh --ssh-port "$SSH_PORT" -f ...` or `scripts/linux/exec-syz.sh --ssh-port "$SSH_PORT" -f ...`), and symbolize against `$MAINT_TREE` via `scripts/linux/symbolize.sh -s "$MAINT_TREE" -k "$MAINT_TREE" -l "$ISSUE_DIR/kernel.log" --output "$ISSUE_DIR/report"`.
+  - Boot the maintainer-branch build with `scripts/linux/qemu.sh -k "$MAINT_TREE" --ssh-port "$SSH_PORT" -q "$QMP_PORT" -m "$MON_PORT" -l "$MAINT_LOG"` (using a temporary log path so `<hash>/kernel.log` and `<hash>/report` remain the clean Linux mainline artifacts), run the reproducer (`scripts/linux/exec-c.sh --ssh-port "$SSH_PORT" -f ...` or `scripts/linux/exec-syz.sh --ssh-port "$SSH_PORT" -f ...`), and inspect the crash log to confirm whether the bug still triggers.
 
 - **Act strictly on the maintainer-branch result**:
-  - **Still reproduces**: Record the `MAINTAINERS` `T:` URL, branch name, and tested 12-char commit SHA (`git -C "$MAINT_TREE" rev-parse --short=12 HEAD`) in `<hash>/README.md`, keep `kernel.log` and `report` from `$MAINT_TREE`, rebase/verify the proposed diff against `$MAINT_TREE` (`git -C "$MAINT_TREE" apply --check` and `(cd "$MAINT_TREE" && ./scripts/checkpatch.pl --strict --no-signoff - < patch.diff)`), and audit with `--kernel-dir "$MAINT_TREE"`.
-  - **No longer reproduces**: Inspect `git -C "$MAINT_TREE" log --oneline <baseline-sha>..HEAD -- <faulting-files>` to distinguish a real upstream fix from shifted race timing or refactored trigger conditions. If the root cause is already fixed on the maintainer branch, **do not send a bug report or patch upstream**—record the `T:` tree, branch, tested commit SHA, and fixing commit `<sha12> ("subject")` in `README.md` alongside the genuine clean `kernel.log` and `report`, and omit any redundant proposed `diff` block.
+  - **Still reproduces**: Keep `<hash>/kernel.log`, `<hash>/report`, root-cause analysis, and the proposed diff grounded on Linux mainline (`kernel/linux`, verified with `git -C kernel/linux apply --check` and `(cd kernel/linux && ./scripts/checkpatch.pl --strict --no-signoff - < patch.diff)`), and record the verified `MAINTAINERS` `T:` URL, branch name, and tested 12-char commit SHA (`git -C "$MAINT_TREE" rev-parse --short=12 HEAD`) in `<hash>/README.md` so `report.eml` can cite it in its opening paragraph.
+  - **No longer reproduces**: Inspect `git -C "$MAINT_TREE" log --oneline <baseline-sha>..HEAD -- <faulting-files>` to distinguish a real upstream fix from shifted race timing or refactored trigger conditions. If the root cause is already fixed on the maintainer branch, **do not send a bug report or patch upstream**—record the `T:` tree, branch, tested commit SHA, and fixing commit `<sha12> ("subject")` in `README.md`, and omit any redundant proposed `diff` block.
   - **Triggers a different crash**: Separate the two crash signals honestly and diagnose whether the original defect was partially fixed, moved, or masked by another bug.
   - **Cannot fetch (offline or network restriction)**: Never claim the maintainer branch was verified; state explicitly in `README.md` and hand-off notes that the `MAINTAINERS` `T:` branch could not be fetched and remains unverified.
 
@@ -162,10 +162,10 @@ Write `<hash>/README.md` in plain language readable without prior subsystem fami
   - `style(9)` / KNF formatting and `WITNESS` / `LOCKDEBUG` / `M_NOWAIT` / `KM_NOSLEEP` rules on FreeBSD, OpenBSD, and NetBSD.
   - Explicit Ring-0 / no-MMU pointer bounds on RuxOS, ArceOS, and BlueOS; `UserSlice` and scheme error returns on RedoxOS; Zircon `user_in_ptr`/`user_out_ptr` and handle-rights validation on Fuchsia.
 
-Verify every proposed patch non-destructively via stdin without mutating `kernel/<os>` (using `$MAINT_TREE` in place of `kernel/linux` when verifying Linux against a `MAINTAINERS` branch worktree):
+Verify every proposed patch non-destructively via stdin without mutating `kernel/<os>`:
 
 ```bash
-git -C "$TARGET_TREE" apply --check < patch.diff
+git -C "$WORKSPACE/kernel/$OS_NAME" apply --check < patch.diff
 ```
 
 ## Parallel Sharded Execution and Independent QA
@@ -191,7 +191,7 @@ wait "$VM_PID" 2>/dev/null || true
 ```
 
 - **Ban global emulator kills**: Never run unscoped `pkill qemu`, `pkill -f qemu`, `killall`, or `ffx emu stop --all`.
-- **Audit before handoff**: Keep `kernel/<os>` read-only, clean up worker VMs, `/tmp` scratch files, and temporary maintainer worktrees once no longer needed (`git -C kernel/linux worktree remove "$MAINT_TREE"`), run [audit_issue_dir.py](./scripts/audit_issue_dir.py) (passing `--kernel-dir "$MAINT_TREE"` when auditing a Linux issue verified on a `MAINTAINERS` branch worktree), and hand off to an independent verifier running on a disjoint port/instance block:
+- **Audit before handoff**: Keep `kernel/<os>` read-only, clean up worker VMs, `/tmp` scratch files, and temporary maintainer worktrees once no longer needed (`git -C kernel/linux worktree remove "$MAINT_TREE"`), run [audit_issue_dir.py](./scripts/audit_issue_dir.py), and hand off to an independent verifier running on a disjoint port/instance block:
 
 ```bash
 python3 .agents/skills/issue-repro/scripts/audit_issue_dir.py \
@@ -205,7 +205,7 @@ Before marking an issue directory or shard complete, verify every item:
 
 - `<hash>/` is writable (`chmod -R u+w`) and preserves original `repro.c`, `repro.syz`, `repro.prog`, and manual files untouched.
 - `<hash>/description`, canonical build config (`<os>.toml`, `<os>.config`/`.config`, or `args.gn`/`fuchsia.gn`), `repro*`, `kernel.log`, CR-free `report`, and `README.md` are all present, non-empty, and free of dangling `/tmp/` inputs.
-- For Linux issues destined for upstream bug reports or patches, the faulting subsystem's `T:` repository and branch from `MAINTAINERS` were fetched, built, and tested in an isolated worktree; `README.md` records the `T:` tree, branch, and tested commit SHA, and either confirms reproduction plus `git -C "$MAINT_TREE" apply --check` on that branch or documents the upstream fixing commit (suppressing upstream reporting/patching).
+- For Linux issues destined for upstream bug reports or patches, if the faulting subsystem's `T:` repository and branch from `MAINTAINERS` are ahead of Linux mainline (`kernel/linux`), that branch was fetched, built, and tested in an isolated worktree to confirm the bug is still unfixed (or document the upstream fixing commit and suppress reporting/patching); `<hash>/kernel.log`, `<hash>/report`, root-cause analysis, and proposed diff remain grounded on Linux mainline (`kernel/linux`, passing `git -C kernel/linux apply --check`). If the subsystem branch is behind mainline, skip citing it.
 - `report` starts with `TITLE:` matching `description` (or `README.md` proves clean-environment non-reproducibility or an already-applied upstream fix in source).
 - `README.md` explains the root cause in plain language and includes a minimal, architecture-safe unified `diff` that passes `git apply --check` against the tested clean/maintainer tree (unless the bug is already fixed upstream).
 - All worker-spawned emulators, `/tmp` scratch directories/sockets, and temporary worktrees are cleaned up, and [audit_issue_dir.py](./scripts/audit_issue_dir.py) exits zero.
