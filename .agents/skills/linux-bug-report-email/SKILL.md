@@ -2,9 +2,10 @@
 name: linux-bug-report-email
 description: >-
   Write or review a Linux kernel bug report email for LKML and subsystem
-  mailing lists before sending a patch — resolving To/Cc recipients via
-  syz-symbolize (MAINTAINERS (TO)/(CC)) and scripts/get_maintainer.pl,
-  verifying crash excerpts and version tags,
+  mailing lists before sending a patch — verifying the bug against the
+  subsystem development branch fetched from MAINTAINERS first, resolving To/Cc
+  recipients via syz-symbolize (MAINTAINERS (TO)/(CC)) and
+  scripts/get_maintainer.pl, verifying crash excerpts and version tags,
   explaining the root cause in plain symptom-to-cause-to-impact order for
   readers unfamiliar with the subsystem, embedding a tab-preserved git diff,
   and preparing Google Drive artifact links so the resulting lore.kernel.org
@@ -37,15 +38,56 @@ alongside `report`, `repro.*`, and `README.md` under
 `.workdir/linux/issue-analysis/<hash>/`, without overwriting `report`) unless
 the user specifies another path.
 
+## Verify Against the Subsystem Branch First
+
+Never draft or send a bug report based solely on an older mainline release tag
+in `kernel/linux`.  Before writing `report.eml`, test the reproducer against
+the faulting subsystem's active development branch fetched from `MAINTAINERS`:
+
+- **Look up the subsystem `T:` Git tree and branch**: Run `get_maintainer.pl`
+  inside `kernel/linux` on the causal faulting file(s), ignoring the catch-all
+  `THE REST` (`torvalds/linux.git`) section whenever a subsystem tree matches:
+
+```bash
+(cd kernel/linux && ./scripts/get_maintainer.pl --no-email --no-l \
+    --no-rolestats --sections --letters=T -f <faulting-file>)
+```
+
+  - If `T:` specifies a branch (for example, `ext4.git dev`, `f2fs.git dev`, or
+    `btrfs/linux.git for-next`), fetch that exact branch.  If `T:` lists only a
+    repository URL, inspect `git ls-remote --symref` / `--heads` to select the
+    subsystem's active development branch (`for-next`, `dev`, `next`, or remote
+    `HEAD`).  If `T:` lists multiple trees (for example, `net.git` and
+    `net-next.git`), test the development/next branch so already-queued fixes
+    are not missed.  When no subsystem Git tree exists (only `THE REST` or a
+    `quilt` queue such as `mm`), verify against the latest `torvalds/linux`
+    `master` / `linux-next` (or `mm-unstable` / `mm-everything` for `mm/`).
+  - If `git://git.kernel.org/...` is blocked on port 9418, fetch the identical
+    repository over `https://git.kernel.org/...`.
+- **Build and re-verify in an isolated worktree**: Fetch with a leading `+`
+  refspec (`+refs/heads/${BRANCH}:refs/remotes/maint-${SUBSYS}/${BRANCH}`) so
+  routinely rebased dev branches update cleanly, check out a detached worktree
+  under `.workdir/linux/trees/${SUBSYS}-${BRANCH//\//-}` (leaving `kernel/linux`
+  untouched), copy the `.config`, build with `LINUX_SRC="$MAINT_TREE" make linux`,
+  boot via `scripts/linux/qemu.sh -k "$MAINT_TREE"`, run the reproducer, and
+  symbolize via `scripts/linux/symbolize.sh -s "$MAINT_TREE" -k "$MAINT_TREE"`.
+- **Stop if already fixed**: If the reproducer no longer triggers on the
+  maintainer branch and `git -C "$MAINT_TREE" log --oneline <base>..HEAD --
+  <faulting-files>` shows an upstream commit closed the root cause, **do not
+  send a bug report** — report the fixing commit `<sha12> ("subject")` back to
+  the user instead.
+- **If the branch cannot be fetched**: Do not pretend it was tested; inform the
+  user plainly before sending any report.
+
 ## Headers and Version Verification
 
 - **Recipients (`To:` and `Cc:`)**: Generate `MAINTAINERS (TO):` and
   `MAINTAINERS (CC):` via `./syzkaller/bin/syz-symbolize` (or
-  `scripts/linux/symbolize.sh`, recorded at the top of `<issue-dir>/report`)
-  against the target `kernel/linux` tree rather than from memory,
-  cross-checking with `kernel/linux/scripts/get_maintainer.pl` for display
-  names or when the crash title points to a generic wrapper outside the
-  faulting subsystem:
+  `scripts/linux/symbolize.sh -s "$MAINT_TREE" -k "$MAINT_TREE"`, recorded at
+  the top of `<issue-dir>/report`) against the verified target tree rather than
+  from memory, cross-checking with `scripts/get_maintainer.pl` inside that tree
+  for display names or when the crash title points to a generic wrapper outside
+  the faulting subsystem:
   - **`To:`**: Entries from `MAINTAINERS (TO):` — subsystem maintainer(s) /
     supporter(s) and the subsystem `L:` mailing list (or
     `linux-kernel@vger.kernel.org` only when no subsystem list exists).
@@ -60,16 +102,19 @@ the user specifies another path.
   `Subject: [Linux Kernel Bug] BUG: KASAN: slab-out-of-bounds in ...`) and keep
   the crash title portion verbatim.
 - **Greeting and opening paragraphs**: Open with `Hi Linux kernel developers and
-  maintainers,`, state the subsystem, issue type, release tag, and 12-char
-  commit SHA in a short paragraph, and put the trigger + privilege requirement
-  in a separate ≤5-line paragraph ending with `Below is the kernel report:`.
+  maintainers,`, state the subsystem, issue type, tested tree/branch (from
+  `MAINTAINERS` `T:`), and 12-char commit SHA in a short paragraph, and put the
+  trigger + privilege requirement in a separate ≤5-line paragraph ending with
+  `Below is the kernel report:`.
 - **Version and commit agreement**: Ensure the commit SHA named in the opening
-  paragraph and the kernel version string inside the crash excerpt agree, with
-  no unexplained `-NNNNN-g<sha>` or `-dirty` suffix.
+  paragraph and the kernel version string inside the crash excerpt agree
+  (including any `-NNNNN-g<sha>` suffix on a subsystem development branch),
+  with no unexplained `-dirty` suffix.
 - **Trimmed excerpt and frame spot-check**: Trim noisy register dumps, `NMI
   backtrace` blocks, and unrelated kernel threads (`khungtaskd`, idle workers)
   so only the causal call trace(s) and relevant held-lock lines remain, and
-  spot-check non-subsystem frames against that exact `kernel/linux` checkout.
+  spot-check non-subsystem frames against that exact verified checkout
+  (`$MAINT_TREE` or `kernel/linux`).
 - **Trigger and privilege**: State clearly how the bug is triggered and
   what privilege it requires (for example, `CAP_SYS_ADMIN` to mount a crafted
   or minimum-log filesystem image vs. an unprivileged syscall).
@@ -128,8 +173,8 @@ to hold unknown internals in their head until the last sentence.
 ## Compressing Without Breaking the Claim
 
 Every pass that shortens the analysis can quietly falsify it.  Re-read the
-faulting function in `kernel/linux` after every rewrite and watch for four
-recurring errors:
+faulting function in the verified tree (`$MAINT_TREE`) after every rewrite and
+watch for four recurring errors:
 
 - **Dropping a precondition widens the claim into a falsehood.**  "A locked
   read-ahead buffer may share a folio with a dirty block" becomes false once
@@ -149,11 +194,12 @@ recurring errors:
 
 ## Proposed Fix, Formatting Mechanics, and Artifact Links
 
-When a verified fix is ready in `kernel/linux` (built, checked, and tested
-against the reproducer), introduce it in a single humble ≤5-line paragraph
-(`To fix this issue, we can ...:`) followed directly by the raw `git diff`
-output — omit build, `checkpatch.pl`, and `syz-crush` test-loop narrative from
-the email body.  If no fix has been verified yet, omit the diff section.
+When a verified fix is ready on the tested maintainer branch (`$MAINT_TREE`,
+built, checked, and tested against the reproducer), introduce it in a single
+humble ≤5-line paragraph (`To fix this issue, we can ...:`) followed directly
+by the raw `git diff` output — omit build, `checkpatch.pl`, and `syz-crush`
+test-loop narrative from the email body.  If no fix has been verified yet, omit
+the diff section.
 
 Guard against the editing slips that routinely break plain-text LKML mails:
 
@@ -162,7 +208,7 @@ Guard against the editing slips that routinely break plain-text LKML mails:
   dividers inside the body (which `git am` treats as end-of-message).
 - **Preserve literal tabs in the diff**: Editors and clipboards turn leading
   tabs into spaces so the hunk no longer applies.  Splice the hunk directly
-  from `git -C kernel/linux diff` instead of retyping, verify leading `^I` with
+  from `git -C "$MAINT_TREE" diff` instead of retyping, verify leading `^I` with
   `cat -A`, and confirm the embedded diff is byte-identical to `git diff`.
 - **Keep connectives intact**: Deleting a "so" or "because" during tightening
   often leaves a comma splice between two independent clauses.
@@ -197,16 +243,21 @@ Once the mail is sent and archived on `lore.kernel.org`:
 
 ## Audit Checklist
 
+- The reproducer was verified against the faulting subsystem's `MAINTAINERS`
+  `T:` development branch (confirming the bug is not already fixed there), and
+  the opening paragraph's tree/branch/commit SHA, crash excerpt, and any
+  embedded diff all come from that tested branch.
 - `To:` and `Cc:` were populated from `syz-symbolize`'s `MAINTAINERS (TO):` /
   `MAINTAINERS (CC):` output (cross-checked with `get_maintainer.pl` on the
   faulting subsystem, `linux-kernel@vger.kernel.org` and sender in `Cc:`, and
   every address separated by `, `), not from memory.
 - `Subject:` uses `[Linux Kernel Bug] <exact crash title>`.
-- The named commit SHA and the crash excerpt's kernel version string agree,
-  with no unexplained `-NNNNN-g<sha>` suffix, and register/NMI/unrelated-task
-  noise is trimmed from the excerpt.
+- The named commit SHA and the crash excerpt's kernel version string agree
+  (including any `-NNNNN-g<sha>` suffix on a subsystem branch), with no
+  unexplained `-dirty` suffix, and register/NMI/unrelated-task noise is trimmed
+  from the excerpt.
 - Non-subsystem stack frames in the excerpt were spot-checked against that
-  `kernel/linux` tree.
+  exact verified tree (`$MAINT_TREE` or `kernel/linux`).
 - One clause states how the bug is triggered and what privilege is required.
 - Root-cause prose follows **symptom → cause → impact**, names only functions
   that carry a step of the story, keeps every precondition intact, and leaves
@@ -215,7 +266,7 @@ Once the mail is sent and archived on `lore.kernel.org`:
   bugs verify each sentence's subject against that task's call trace.
 - No ```` ``` ```` fences and no body `---` appear anywhere in the mail.
 - Any included diff uses real tabs (`^I` in `cat -A`) and is byte-identical to
-  `git diff` on `kernel/linux`.
+  `git diff` on the verified maintainer branch tree.
 - Every prose paragraph (problem report, root-cause steps, impact, fix, and
   closing) stays within five wrapped lines at 72–75 columns.
 - Person (`we`/`our` or `I`/`my`) is consistent from greeting to closing line,
