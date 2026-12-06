@@ -42,12 +42,17 @@ the trees under test.
 - **Test Linux bugs against the `MAINTAINERS` subsystem branch before reporting or fixing.**
   Before sending any upstream Linux bug report or bug fix, resolve the faulting file(s)'s `T:`
   Git tree and branch via `(cd kernel/linux && ./scripts/get_maintainer.pl --no-email --no-l --no-rolestats --sections --letters=T -f <faulting-file>)`
-  (ignoring `THE REST` when a specific subsystem tree exists), fetch it into an isolated detached
-  worktree under `.workdir/linux/trees/` (using a leading `+` refspec for rebased dev branches),
-  build with `LINUX_SRC="$MAINT_TREE" make linux`, and re-verify the reproducer (and any patch)
-  on that branch. If the bug is already fixed there, cite the fixing commit and do not send a
-  report or patch upstream; if the branch cannot be fetched, state explicitly that it is
-  unverified.
+  (ignoring `THE REST` when a specific subsystem tree exists). When that subsystem branch is ahead
+  of Linux mainline (`kernel/linux`), fetch it into an isolated detached worktree under
+  `.workdir/linux/trees/` (using a leading `+` refspec for rebased dev branches), build with
+  `LINUX_SRC="$MAINT_TREE" make linux`, and re-verify the reproducer to confirm the bug is still
+  present and not already fixed upstream. If the bug is already fixed there, cite the fixing
+  commit and do not send a report or patch upstream; if the branch is behind mainline (stale),
+  skip citing that `for-next`/`dev` branch; if the branch cannot be fetched, state explicitly that
+  it is unverified. Keep both `linux-bug-report-email` (`report.eml` crash report, root-cause
+  analysis, recipients, and embedded diff) and `linux-patch` (patch base, build, validation, and
+  export) based on Linux mainline (`kernel/linux`), mentioning the `for-next`/`dev` branch only in
+  `report.eml`'s opening paragraph when it is ahead of mainline and verified to reproduce.
 - Do not modify or delete VM images, SSH keys, saved crash artifacts, or exported
   patches unless asked. They are untracked and there is no second copy. For FreeBSD
   testing, prefer installing kernels into a copy-on-write QCOW2 overlay via
@@ -208,10 +213,11 @@ Before trusting a `syz-crush` result, check the manager config:
   OpenBSD WITNESS/`KERNEL_LOCK`/`NET_LOCK`/rwlock/mutex/SMR/pool;
   Asterinas `SpinLock`/`Mutex`/`RwLock`/`RwMutex` and IRQ/preempt guards), allocation
   context (`M_NOWAIT`/`PR_NOWAIT` vs `M_WAITOK`/`PR_WAITOK` on FreeBSD/OpenBSD; `GFP_*` on Linux), and error paths.
-- **Linux**: base, build, and validate every patch on the subsystem's `MAINTAINERS` `T:`
-  development branch (confirming the bug still reproduces there first), run
-  `scripts/checkpatch.pl --strict` from inside that tree before handing it over, and export
-  each revision as `vN-0001-<subject>.patch` (keeping older ones).
+- **Linux**: first verify on the subsystem's `MAINTAINERS` `T:` development branch (`dev` /
+  `for-next`) that the bug still reproduces and is not already fixed upstream, then base, build,
+  and validate every patch on Linux mainline (`kernel/linux`), run `scripts/checkpatch.pl --strict`
+  from inside `kernel/linux` before handing it over, and export each revision as
+  `vN-0001-<subject>.patch` (keeping older ones).
 - **FreeBSD**: follow FreeBSD `style(9)` (tabs, indentation, declarations at block top,
   no C++ comments in C files) and FreeBSD Phabricator / Bugzilla / commit-message
   conventions (`Fixes:`, `MFC after:`, `Reported by:`, `Reviewed by:`).
@@ -241,8 +247,8 @@ plain language, one idea per sentence, each term explained where it first appear
 ## Reporting back
 
 Every hand-off states: files changed, the root cause in one or two sentences, the exact
-status of `make linux` (including the verified Linux `MAINTAINERS` `T:` tree, branch, and
-commit SHA), `make freebsd` + `make freebsd-install`, `make openbsd` + `make openbsd-install`,
+status of `make linux` (including the Linux mainline base release/SHA and the verified
+Linux `MAINTAINERS` `T:` tree, branch, and commit SHA), `make freebsd` + `make freebsd-install`, `make openbsd` + `make openbsd-install`,
 or `make asterinas` + `make asterinas-install`, the exact status of the reproducer run
 (including how long it ran), and anything left unverified. If validation could not run — missing
 image, missing reproducer, unreachable `MAINTAINERS` remote, misconfigured manager config —
