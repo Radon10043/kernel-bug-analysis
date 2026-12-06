@@ -149,10 +149,10 @@ Find where the missing check **never existed** (or where a guarantee was
 removed), not merely who touched the line last in `git blame`:
 
 ```bash
-git -C kernel/linux show <sha>^:<path> | sed -n '/<func>/,/^}/p'
-git -C kernel/linux log --oneline <sha>..HEAD -- <path>
-git -C kernel/linux log --diff-filter=A --follow --oneline -- <path>
-git -C kernel/linux describe --contains <sha>
+git -C "$MAINT_TREE" show <sha>^:<path> | sed -n '/<func>/,/^}/p'
+git -C "$MAINT_TREE" log --oneline <sha>..HEAD -- <path>
+git -C "$MAINT_TREE" log --diff-filter=A --follow --oneline -- <path>
+git -C "$MAINT_TREE" describe --contains <sha>
 ```
 
 Confirm all three conditions before writing `Fixes:`:
@@ -177,9 +177,9 @@ Watch for two `Fixes:` traps:
 - **Cite commits in prose as `commit <sha12> ("subject")`**: A bare SHA in
   prose triggers `ERROR: GIT_COMMIT_ID`.  Only the `Fixes:` trailer takes a
   bare SHA.
-- **Run `checkpatch.pl --strict` with `kernel/linux` as the working directory**:
-  Running it from outside `kernel/linux` prevents git SHA lookup and triggers
-  false `WARNING: Unknown commit id` messages.
+- **Run `checkpatch.pl --strict` with the target tree (`$MAINT_TREE`) as the
+  working directory**: Running it from outside the kernel tree prevents git SHA
+  lookup and triggers false `WARNING: Unknown commit id` messages.
 - **Wrap commit log body lines at ≤75 columns** (`COMMIT_LOG_LONG_LINE`),
   counting tabs as 8-column stops.  Trailers are exempt and must never be
   folded across lines.
@@ -189,8 +189,8 @@ Watch for two `Fixes:` traps:
 - **Dry-run a commit message before committing**:
   ```bash
   { printf 'From: X <x@y>\nSubject: [PATCH] '; cat commit.txt;
-    echo '---'; git -C kernel/linux diff; } > /tmp/m.patch
-  (cd kernel/linux && ./scripts/checkpatch.pl --strict /tmp/m.patch)
+    echo '---'; git -C "$MAINT_TREE" diff; } > /tmp/m.patch
+  (cd "$MAINT_TREE" && ./scripts/checkpatch.pl --strict /tmp/m.patch)
   ```
 - **`Assisted-by:` vs. `@signature_tags`**: Use `Assisted-by: <Tool>:<model>`.
   On kernel trees whose `scripts/checkpatch.pl` has not yet added `Assisted-by:`
