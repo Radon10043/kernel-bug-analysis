@@ -39,6 +39,15 @@ the trees under test.
   FreeBSD, OpenBSD, and Asterinas, was installed into the tested VM image) and the reproducer no
   longer triggers the crash. Anything less gets reported as what it is: not built, not
   installed, not run, or ran differently.
+- **Test Linux bugs against the `MAINTAINERS` subsystem branch before reporting or fixing.**
+  Before sending any upstream Linux bug report or bug fix, resolve the faulting file(s)'s `T:`
+  Git tree and branch via `(cd kernel/linux && ./scripts/get_maintainer.pl --no-email --no-l --no-rolestats --sections --letters=T -f <faulting-file>)`
+  (ignoring `THE REST` when a specific subsystem tree exists), fetch it into an isolated detached
+  worktree under `.workdir/linux/trees/` (using a leading `+` refspec for rebased dev branches),
+  build with `LINUX_SRC="$MAINT_TREE" make linux`, and re-verify the reproducer (and any patch)
+  on that branch. If the bug is already fixed there, cite the fixing commit and do not send a
+  report or patch upstream; if the branch cannot be fetched, state explicitly that it is
+  unverified.
 - Do not modify or delete VM images, SSH keys, saved crash artifacts, or exported
   patches unless asked. They are untracked and there is no second copy. For FreeBSD
   testing, prefer installing kernels into a copy-on-write QCOW2 overlay via
@@ -56,7 +65,8 @@ the trees under test.
 
 ```bash
 # Linux
-make linux               # make -C kernel/linux CC="ccache clang" olddefconfig all -j16
+make linux               # make -C $(LINUX_SRC) CC="ccache clang" olddefconfig all -j16
+                         # pass LINUX_SRC=.workdir/linux/trees/<subsys>-<branch> for MAINTAINERS dev branches
 make syzutils-linux      # rebuild Linux host + target syzkaller binaries (alias: make syzutils)
 
 # FreeBSD
@@ -92,10 +102,12 @@ at the result.
 Linux:
 ```bash
 scripts/linux/qemu.sh           # boots the freshly built bzImage (-snapshot), ssh on port 2324,
-                                # serial console teed to repro/kernel.log (-g enables GDB stub)
+                                # serial console teed to repro/kernel.log (-g enables GDB stub;
+                                # pass -k <tree> to boot a MAINTAINERS branch worktree)
 scripts/linux/exec-c.sh         # scp + compile + run repro/repro.c inside the VM
 scripts/linux/exec-syz.sh       # run repro/repro.syz under linux_amd64/syz-execprog
 scripts/linux/symbolize.sh      # symbolize repro/kernel.log against vmlinux
+                                # (pass -s <tree> -k <tree> for a MAINTAINERS branch worktree)
 ```
 
 FreeBSD:
@@ -196,9 +208,10 @@ Before trusting a `syz-crush` result, check the manager config:
   OpenBSD WITNESS/`KERNEL_LOCK`/`NET_LOCK`/rwlock/mutex/SMR/pool;
   Asterinas `SpinLock`/`Mutex`/`RwLock`/`RwMutex` and IRQ/preempt guards), allocation
   context (`M_NOWAIT`/`PR_NOWAIT` vs `M_WAITOK`/`PR_WAITOK` on FreeBSD/OpenBSD; `GFP_*` on Linux), and error paths.
-- **Linux**: run `kernel/linux/scripts/checkpatch.pl --strict` on the patch before
-  handing it over. Export each revision as `vN-0001-<subject>.patch` and keep the older
-  ones.
+- **Linux**: base, build, and validate every patch on the subsystem's `MAINTAINERS` `T:`
+  development branch (confirming the bug still reproduces there first), run
+  `scripts/checkpatch.pl --strict` from inside that tree before handing it over, and export
+  each revision as `vN-0001-<subject>.patch` (keeping older ones).
 - **FreeBSD**: follow FreeBSD `style(9)` (tabs, indentation, declarations at block top,
   no C++ comments in C files) and FreeBSD Phabricator / Bugzilla / commit-message
   conventions (`Fixes:`, `MFC after:`, `Reported by:`, `Reviewed by:`).
@@ -228,11 +241,12 @@ plain language, one idea per sentence, each term explained where it first appear
 ## Reporting back
 
 Every hand-off states: files changed, the root cause in one or two sentences, the exact
-status of `make linux`, `make freebsd` + `make freebsd-install`, `make openbsd` +
-`make openbsd-install`, or `make asterinas` + `make asterinas-install`, the exact status
-of the reproducer run (including how long it ran), and anything left unverified. If
-validation could not run — missing image, missing reproducer, misconfigured manager config
-— say so instead of implying it passed.
+status of `make linux` (including the verified Linux `MAINTAINERS` `T:` tree, branch, and
+commit SHA), `make freebsd` + `make freebsd-install`, `make openbsd` + `make openbsd-install`,
+or `make asterinas` + `make asterinas-install`, the exact status of the reproducer run
+(including how long it ran), and anything left unverified. If validation could not run — missing
+image, missing reproducer, unreachable `MAINTAINERS` remote, misconfigured manager config —
+say so instead of implying it passed.
 
 Write the hand-off the way Plain language demands: the verdict in the first line, one
 idea per sentence, no term left unexplained, and a plain statement of what was not
