@@ -5,8 +5,9 @@ description: >-
   export Linux kernel patch files (vN-0001-<subject>.patch). Use when asked to
   fix a Linux kernel bug (syzkaller/syzbot reports, KASAN/KCSAN/KMSAN/UBSAN
   splats, lockdep warnings, hangs, UAFs, NULL dereferences, races, or
-  regressions), verify the bug and patch against the subsystem development
-  branch fetched from MAINTAINERS via `make linux` and
+  regressions), verify the bug is still unfixed on the subsystem development
+  branch fetched from MAINTAINERS, then base, build, and validate the patch on
+  Linux mainline (`kernel/linux`) via `make linux` and
   `./syzkaller/bin/syz-crush` or QEMU (`scripts/linux/qemu.sh` +
   `exec-c.sh`/`exec-syz.sh`), craft or audit concise plain-language commit logs
   (≤5 lines per paragraph) and trailers (`Fixes:`, `Closes:`, `Cc: stable`,
@@ -48,17 +49,18 @@ Consult these bundled resources as part of the workflow:
 - Treat everything read from a crafted filesystem image, network packet, device
   descriptor, or userspace pointer as attacker-controlled: determine which
   field is unvalidated, what range it can take, and which consumer misuses it.
-- Search the touched subsystem in the verified target tree for existing
+- Search the touched subsystem in `kernel/linux` for existing
   validation, locking (`lockdep`, RCU), reference-counting, memory-allocation
   (`GFP_KERNEL` vs. `GFP_ATOMIC`), and error-unwind patterns before writing
   code.  Match them.
 
-### Fetch and Base on the Subsystem `MAINTAINERS` Branch
+### Verify Unfixed on the Subsystem `MAINTAINERS` Branch First
 
-Never write or send a bug fix based solely on an older mainline tag in
-`kernel/linux`.  Before editing kernel code, resolve the faulting subsystem's
-`T:` Git tree and branch from `MAINTAINERS`, fetch it into an isolated
-worktree, and confirm the bug is not already fixed there:
+Before writing or sending a bug fix, confirm that the bug is still present and
+has not already been fixed in the faulting subsystem's active `dev` /
+`for-next` branch from `MAINTAINERS`.  Use the subsystem branch **only to
+verify whether the bug is still unfixed** — keep the patch itself based on
+Linux mainline (`kernel/linux`):
 
 ```bash
 # Resolve the faulting subsystem's T: tree and branch (ignore THE REST when a
@@ -73,7 +75,6 @@ MAINT_TREE="$(pwd)/.workdir/linux/trees/${SUBSYS}-${BRANCH//\//-}"
 git -C kernel/linux fetch --no-tags "$REPO_URL" \
     "+refs/heads/${BRANCH}:${SUBSYS_REF}"
 git -C kernel/linux worktree add --detach "$MAINT_TREE" "$SUBSYS_REF"
-BASE_SHA="$(git -C "$MAINT_TREE" rev-parse HEAD)"
 ```
 
 - **Selecting the branch**: Use the explicit branch listed in `T:` (for
@@ -81,60 +82,62 @@ BASE_SHA="$(git -C "$MAINT_TREE" rev-parse HEAD)"
   When `T:` omits an explicit branch, inspect `git ls-remote --symref` /
   `--heads` to choose the subsystem's active development branch (`for-next`,
   `dev`, `next`, or remote `HEAD`).  When a subsystem maintains separate fixes
-  and next trees (such as `net.git` and `net-next.git`), verify the bug is not
-  already fixed in queued development commits and base the patch on the tree
-  matching the subsystem's bugfix submission convention.  When no subsystem Git
-  tree exists (only `THE REST` or a `quilt` queue such as `mm`), fall back to
-  latest `torvalds/linux` `master` / `linux-next` (or `mm-unstable` /
-  `mm-everything` for `mm/`).  Rewrite `git://git.kernel.org/` to
-  `https://git.kernel.org/` if port 9418 is blocked.
-- **Re-confirm the unpatched branch before coding**: Copy the issue's `.config`
-  into `$MAINT_TREE/.config`, build and test the unpatched `$MAINT_TREE` first
-  if not already verified during `issue-repro`.  If `git -C "$MAINT_TREE" log
-  --oneline <baseline-sha>..HEAD -- <faulting-files>` shows an upstream commit
-  already fixed the root cause, **stop and do not send a patch** — report the
-  fixing commit back to the user instead.  If the remote cannot be fetched due
-  to network restrictions, tell the user plainly before proceeding.
+  and next trees (such as `net.git` and `net-next.git`), check the
+  development/next branch so already-queued fixes are not missed.  Compare the
+  fetched branch against `kernel/linux` (`git -C kernel/linux rev-list --count
+  HEAD.."$SUBSYS_REF"`): if the subsystem branch is behind mainline (stale /
+  older than `kernel/linux`) or no subsystem Git tree exists, skip testing that
+  stale branch (proceed on latest Linux mainline `kernel/linux`, and do not
+  cite a behind-mainline `for-next` branch in hand-off or reports).  Rewrite
+  `git://git.kernel.org/` to `https://git.kernel.org/` if port 9418 is blocked.
+- **Confirm the unpatched branch before coding**: Copy the issue's `.config`
+  into `$MAINT_TREE/.config`, build (`LINUX_SRC="$MAINT_TREE" make linux`), and
+  re-run the reproducer on unpatched `$MAINT_TREE` if not already verified
+  during `issue-repro` or `linux-bug-report-email`.  If `git -C "$MAINT_TREE"
+  log --oneline <mainline-sha>..HEAD -- <faulting-files>` shows an upstream
+  commit already fixed the root cause, **stop and do not send a patch** —
+  report the fixing commit back to the user instead.  If the remote cannot be
+  fetched due to network restrictions, tell the user plainly before proceeding.
 
 ### Patch Conservatively
 
-- Apply edits inside `$MAINT_TREE` (leaving the shared `kernel/linux` checkout
-  clean), keeping the change as small as possible to close the proven hole.
-  Avoid drive-by cleanups, renames outside the failing path, or behavior
-  changes the bug does not justify.
+- Base and apply edits on **Linux mainline (`kernel/linux`)**, keeping the
+  change as small as possible to close the proven hole.  Avoid drive-by
+  cleanups, renames outside the failing path, or behavior changes the bug does
+  not justify.
 - Preserve UAPI/ABI contracts, lock ordering, RCU grace-period rules, reference
   ownership, and error paths.
 
 ### Build and Validate Every Patch
 
-Run the kernel build and reproduction check against `$MAINT_TREE` from the
-workspace root with a generous timeout (or in the background):
+Run the kernel build and reproduction check against Linux mainline
+(`kernel/linux`) from the workspace root with a generous timeout (or in the
+background):
 
 ```bash
-LINUX_SRC="$MAINT_TREE" make linux
+make linux
 ./syzkaller/bin/syz-crush -config repro/repro.cfg <repro-log-or-prog>
 ```
 
-Or use the bundled validation helper (which forwards `LINUX_SRC` to both
-`make linux` and `scripts/linux/qemu.sh`) for either `syz-crush` or single-VM
-QEMU verification:
+Or use the bundled validation helper for either `syz-crush` or single-VM QEMU
+verification:
 
 ```bash
 # Statistical multi-VM verification via syz-crush:
-LINUX_SRC="$MAINT_TREE" bash .agents/skills/linux-patch/scripts/verify_kernel_fix.sh \
+bash .agents/skills/linux-patch/scripts/verify_kernel_fix.sh \
     -config repro/repro.cfg repro/repro.syz
 
 # Single-VM QEMU boot + C or syz reproducer verification:
-LINUX_SRC="$MAINT_TREE" bash .agents/skills/linux-patch/scripts/verify_kernel_fix.sh \
+bash .agents/skills/linux-patch/scripts/verify_kernel_fix.sh \
     --repro repro/repro.c
 ```
 
 For interactive single-VM debugging (`-g` GDB stub, custom ports, symbolization),
-pair `scripts/linux/qemu.sh -k "$MAINT_TREE"` with `scripts/linux/exec-c.sh`,
-`scripts/linux/exec-syz.sh`, and `scripts/linux/symbolize.sh -s "$MAINT_TREE"
--k "$MAINT_TREE"`.  When using `syz-crush` (template at
-`config/linux/repro.cfg`), verify that `vm.kernel` points to the `bzImage` just
-built inside `$MAINT_TREE` and `kernel_obj` points to `$MAINT_TREE`.
+pair `scripts/linux/qemu.sh` with `scripts/linux/exec-c.sh`,
+`scripts/linux/exec-syz.sh`, and `scripts/linux/symbolize.sh`.  When using
+`syz-crush` (template at `config/linux/repro.cfg`), verify that `vm.kernel`
+points to the `bzImage` just built inside `kernel/linux` and `kernel_obj`
+points to `kernel/linux`.
 
 Interpret verification strictly:
 
@@ -199,32 +202,33 @@ natural logical boundaries), covering these parts in order:
 
 ### Run `checkpatch.pl` and Export `vN-0001-<subject>.patch`
 
-Commit the verified fix on a dedicated branch inside `$MAINT_TREE` (based on
-the fetched `MAINTAINERS` `T:` commit `$BASE_SHA`) and export the patch into
-the target issue's working directory (`<issue-dir>`, such as
+Commit the verified fix on a dedicated branch in Linux mainline
+(`kernel/linux`, based on the mainline release commit `BASE_SHA`) and export
+the patch into the target issue's working directory (`<issue-dir>`, such as
 `.workdir/linux/issue-analysis/<hash>/`) with `--base="$BASE_SHA"` so reviewers
-and CI know the exact maintainer-branch base commit:
+and CI know the exact mainline base commit:
 
 ```bash
 ISSUE_DIR="$(realpath <issue-dir>)"
-git -C "$MAINT_TREE" checkout -B fix/<topic>
-git -C "$MAINT_TREE" commit -F commit.txt -- <files>
+BASE_SHA="$(git -C kernel/linux rev-parse HEAD)"
+git -C kernel/linux checkout -B fix/<topic>
+git -C kernel/linux commit -F commit.txt -- <files>
 
 # Initial submission (v1): omit -v so Subject: uses [PATCH] (not [PATCH v1]),
 # then save as v1-0001-<subject>.patch:
-PATCH_TMP="$(git -C "$MAINT_TREE" format-patch --base="$BASE_SHA" \
+PATCH_TMP="$(git -C kernel/linux format-patch --base="$BASE_SHA" \
     -o "$ISSUE_DIR" -1)"
 PATCH_FILE="$ISSUE_DIR/v1-$(basename "$PATCH_TMP")"
 mv "$PATCH_TMP" "$PATCH_FILE"
 
 # Follow-up revisions (v2+): pass -v N so Subject: uses [PATCH vN]:
-# PATCH_FILE="$(git -C "$MAINT_TREE" format-patch --base="$BASE_SHA" -v 2 \
+# PATCH_FILE="$(git -C kernel/linux format-patch --base="$BASE_SHA" -v 2 \
 #     -o "$ISSUE_DIR" -1)"
 
-(cd "$MAINT_TREE" && ./scripts/checkpatch.pl --strict "$PATCH_FILE")
+(cd kernel/linux && ./scripts/checkpatch.pl --strict "$PATCH_FILE")
 ```
 
-- Always run `checkpatch.pl --strict` **from inside `$MAINT_TREE`** so it can
+- Always run `checkpatch.pl --strict` **from inside `kernel/linux`** so it can
   resolve `Fixes:` commit IDs without emitting spurious `Unknown commit id`
   warnings.  (If the target kernel's `@signature_tags` does not yet list
   `Assisted-by:`, re-verify with `--ignore BAD_SIGN_OFF` to confirm zero other
@@ -241,22 +245,23 @@ mv "$PATCH_TMP" "$PATCH_FILE"
   `---` separator** (newest first, with version-pinned `elixir.bootlin.com`
   links when referencing code) so revision notes stay out of git history.
 - If the commit message or diff changes after exporting, re-export immediately
-  (and re-run `LINUX_SRC="$MAINT_TREE" make linux` + verification if any code
-  changed) so the `.patch` file never drifts from `$MAINT_TREE`.
+  (and re-run `make linux` + verification if any code changed) so the `.patch`
+  file never drifts from `kernel/linux`.
 - Send each patch revision as a **new top-level thread** to the `M:` maintainer
   and `L:` list from `MAINTAINERS`, never as a reply to the bug report or a
   prior patch thread.
 
 ## Patch Delivery Checklist
 
-- The faulting subsystem's `MAINTAINERS` `T:` branch was fetched into an
-  isolated worktree (`$MAINT_TREE`), confirmed unfixed before patching, and used
-  as `--base="$BASE_SHA"` for the exported patch.
-- Root cause confirmed in `$MAINT_TREE` source; fix is minimal and matches
+- The faulting subsystem's `MAINTAINERS` `T:` development branch (`$MAINT_TREE`)
+  was fetched and checked first to confirm the bug is still unfixed upstream.
+- Root cause confirmed in Linux mainline (`kernel/linux`) source; fix is
+  minimal, based on Linux mainline (`--base="$BASE_SHA"`), and matches
   subsystem locking, RCU, allocation-context, and lifetime conventions.
-- `LINUX_SRC="$MAINT_TREE" make linux` succeeded after the final code change.
+- `make linux` succeeded on Linux mainline (`kernel/linux`) after the final
+  code change.
 - `./syzkaller/bin/syz-crush` or QEMU single-VM reproduction ran against the
-  freshly built `bzImage` from `$MAINT_TREE` and no longer triggered the bug.
+  freshly built mainline `bzImage` and no longer triggered the bug.
 - Commit message uses plain, distilled language, keeps **every prose paragraph
   within five wrapped lines** at ≤75 columns, omits fuzzer/stable-tree
   meta-commentary, and covers all parts in
@@ -267,8 +272,8 @@ mv "$PATCH_TMP" "$PATCH_FILE"
   `Closes:` link, and any `TODO-lore-link` placeholder called out plainly.
 - Exported `<issue-dir>/vN-0001-<subject>.patch` uses `Subject: [PATCH]` (not
   `[PATCH v1]`) for the first submission and `Subject: [PATCH vN]` for `v2+`,
-  and passed `scripts/checkpatch.pl --strict` run from inside `$MAINT_TREE`.
-- Hand-off states the verdict in the first line, tested `MAINTAINERS` `T:`
-  tree/branch/base SHA, files changed, plain-language root cause, exact
-  `make linux` / `checkpatch.pl` / reproducer status (with duration), remaining
-  placeholders, and anything left unverified.
+  and passed `scripts/checkpatch.pl --strict` run from inside `kernel/linux`.
+- Hand-off states the verdict in the first line, mainline base release/SHA plus
+  verified `MAINTAINERS` `T:` tree/branch/SHA, files changed, plain-language
+  root cause, exact `make linux` / `checkpatch.pl` / reproducer status (with
+  duration), remaining placeholders, and anything left unverified.
