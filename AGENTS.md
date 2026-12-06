@@ -3,8 +3,8 @@
 Workspace for analyzing and fixing Linux, FreeBSD, OpenBSD, and Asterinas kernel bugs found by
 syzkaller, and for preparing the resulting patches for upstream submission.
 Read this before touching anything; the `/linux-patch`, `/linux-bug-report-email`,
-`/freebsd-kernel-bugfix`, `/openbsd-kernel-bugfix`, and `/asterinas-kernel-bugfix` skills carry
-the longer per-patch and reporting checklists.
+`/freebsd-patch`, `/freebsd-bug-report`, `/openbsd-kernel-bugfix`, and
+`/asterinas-kernel-bugfix` skills carry the longer per-patch and reporting checklists.
 
 ## Layout
 
@@ -314,7 +314,7 @@ structure:
   `config:`, or `.claude:`). Never use `all:` if changes are confined within a
   single top-level directory.
 - **Path depth limit**: Directory depth must not exceed three levels (e.g.,
-  `.claude/skills/freebsd-kernel-bugfix:`); truncate at the third level if deeper
+  `.claude/skills/freebsd-patch:`); truncate at the third level if deeper
   (or roll up to their common parent), explaining specifics in BRIEF or DETAILS.
 - **Multiple distinct locations**:
   - One to three distinct top-level locations: Separate with commas (e.g.,
