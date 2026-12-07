@@ -20,8 +20,8 @@ Use this skill to turn raw syzkaller fuzzing outputs into self-contained, indepe
 
 It complements per-OS bugfix and upstream reporting skills:
 
-- **Kernel bugfix and patch skills** (`linux-patch`, `freebsd-patch`, `redoxos-patch`, `openbsd-kernel-bugfix`, `asterinas-kernel-bugfix`): Use when applying a patch into `kernel/<os>`, rebuilding and installing the patched kernel, proving in QEMU, `redoxer`, or `syz-crush` that the reproducer no longer triggers the crash, and exporting verified patch files.
-- **Upstream reporting skills** (`linux-bug-report-email`, `freebsd-bug-report`, `redoxos-bug-report`, `asterinas-bug-report`): Use when turning a verified `<hash>/` package into an upstream LKML bug report email, FreeBSD Bugzilla or security report, Redox GitLab issue, or GitHub issue.
+- **Kernel bugfix and patch skills** (`linux-patch`, `freebsd-patch`, `redoxos-patch`, `arceos-patch`, `openbsd-kernel-bugfix`, `asterinas-kernel-bugfix`): Use when applying a patch into `kernel/<os>`, rebuilding and installing the patched kernel, proving in QEMU, `redoxer`, or `syz-crush` that the reproducer no longer triggers the crash, and exporting verified patch files.
+- **Upstream reporting skills** (`linux-bug-report-email`, `freebsd-bug-report`, `redoxos-bug-report`, `arceos-bug-report`, `asterinas-bug-report`): Use when turning a verified `<hash>/` package into an upstream LKML bug report email, FreeBSD Bugzilla or security report, Redox GitLab issue, or GitHub issue.
 
 Consult these bundled resources as needed:
 
