@@ -132,6 +132,23 @@ fi
 printf 'Repository: %s\n' "${repo_root}"
 printf 'Log directory: %s\n' "${log_dir}"
 
+# Preserve external LLVM binutils on Linux incremental cross-builds when the
+# worktree kernel-toolchain was built with MK_LLVM_BINUTILS_BOOTSTRAP=no.
+llvm_bindir=""
+if [[ -n "${LLVM_HOME:-}" && -d "${LLVM_HOME}/bin" ]]; then
+  llvm_bindir="${LLVM_HOME}/bin"
+elif command -v clang >/dev/null 2>&1; then
+  llvm_bindir="$(dirname "$(command -v clang)")"
+fi
+if [[ -n "${llvm_bindir}" ]]; then
+  [[ -z "${XAR:-}" && -x "${llvm_bindir}/llvm-ar" ]] && export XAR="${llvm_bindir}/llvm-ar"
+  [[ -z "${XNM:-}" && -x "${llvm_bindir}/llvm-nm" ]] && export XNM="${llvm_bindir}/llvm-nm"
+  [[ -z "${XOBJCOPY:-}" && -x "${llvm_bindir}/llvm-objcopy" ]] && export XOBJCOPY="${llvm_bindir}/llvm-objcopy"
+  [[ -z "${XSIZE:-}" && -x "${llvm_bindir}/llvm-size" ]] && export XSIZE="${llvm_bindir}/llvm-size"
+  [[ -z "${XSTRINGS:-}" && -x "${llvm_bindir}/llvm-strings" ]] && export XSTRINGS="${llvm_bindir}/llvm-strings"
+  [[ -z "${XSTRIPBIN:-}" && -x "${llvm_bindir}/llvm-strip" ]] && export XSTRIPBIN="${llvm_bindir}/llvm-strip"
+fi
+
 printf '\n==> Building FreeBSD kernel: make freebsd\n'
 if ! make freebsd 2>&1 | tee "${build_log}"; then
   printf '\nmake freebsd failed; see %s\n' "${build_log}" >&2

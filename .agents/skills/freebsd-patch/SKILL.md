@@ -61,6 +61,12 @@ Consult these bundled resources as part of the workflow:
   reproducer (`repro.c` / `repro.syz` — convert `.syz` on Linux hosts with
   `scripts/freebsd/prog2c.sh`), and kernel config
   (`config/freebsd/freebsd.config` vs. `GENERIC`) before editing source.
+- **Inspect the live Bugzilla PR before scoping the patch**: When a Bugzilla
+  PR already exists, fetch its live metadata and comments
+  (`https://bugs.freebsd.org/bugzilla/rest/bug/<PR>` and `/comment`) so the
+  patch answers committer questions, populates `PR:		<bugnumber>`,
+  uses `[PATCH]` if no patch has been submitted yet, and stays strictly scoped
+  to that PR's root cause without bundling unrelated fixes.
 - Treat syzkaller titles and stack traces as a *signal*, not proof of root
   cause.  Read the source at the exact crashing revision and pinpoint the line
   that produces or consumes the unvalidated, racy, or dangling state.
@@ -143,8 +149,15 @@ git -C "$TARGET_TREE" log --oneline -n 20 -- <faulting-files>
 - Keep the patch as small as possible to close the proven hole.  Avoid
   drive-by style cleanups, renames outside the failing path, or behavior
   changes the report does not justify.  Per `CONTRIBUTING.md`, split unrelated
-  logical changes into separate commits and keep GitHub PRs compact (under ~10
+  logical changes — including defense-in-depth hardening in a different driver
+  or subsystem — into separate commits and keep GitHub PRs compact (under ~10
   files and ~200 lines).
+- **Audit every consumer of a modified invariant**: Before building, grep the
+  touched flag, index, or counter across `sys/` to ensure no other driver
+  overwrites it in flight, no sibling counter under the same condition is
+  missed (for example, guarding both queue openings and `CAM_HIGH_POWER` slots
+  on unqueued completions), and no unsigned-to-signed conversion (such as a
+  `uint32_t` userland field passed to a signed `int` helper) can overflow.
 - Follow FreeBSD **`style(9)`** (`share/man/man9/style.9`) and match the local
   style of files that intentionally deviate (such as `sys/dev/netmap/`):
   - Use 8-column hard tabs for indentation and 4-space continuation
@@ -215,6 +228,19 @@ Check these FreeBSD-specific traps before trusting a test run:
   existing `-o` overlay unless `-f` (`--force`) is passed; if switching base
   images or recovering from a broken boot, remove or recreate the overlay with
   `-f`.
+- **External LLVM binutils on Linux incremental cross-builds**: When a
+  worktree's `kernel-toolchain` was built with `MK_LLVM_BINUTILS_BOOTSTRAP=no`
+  (pointing at external LLVM tools under `$LLVM_HOME/bin`), running an
+  incremental `make freebsd` without `XAR`, `XNM`, `XOBJCOPY`, `XSIZE`,
+  `XSTRINGS`, and `XSTRIPBIN` in the environment fails inside FreeBSD's
+  restricted `PATH` with `nm: not found` or `objcopy: not found`.  Export
+  `XAR="$LLVM_HOME/bin/llvm-ar"` through `XSTRIPBIN="$LLVM_HOME/bin/llvm-strip"`
+  (which `verify_kernel_fix.sh` now sets automatically when present).
+- **Verify edge cases alongside the reproducer**: After confirming the exact
+  reproducer passes repeatedly with no counter drift, warnings, or panics, run
+  a short live check for boundary inputs and sibling flags touched by the fix
+  (such as `UINT32_MAX` clamping or `CAM_HIGH_POWER` accounting) inside the
+  same patched VM.
 
 Interpret verification strictly:
 
@@ -271,8 +297,9 @@ wrapped lines**, covering these parts in order:
     `freebsd-bug-report`; never invent one (use an explicit `TODO-pr-number`
     placeholder and highlight it at hand-off if not filed yet).
   - `Reported by:	<Name <email>>` — include **only** when crediting someone
-    else (such as `syzkaller` or an external reporter); omit when the patch
-    author filed the Bugzilla PR themselves.
+    else (an external reporter or a distinct tool credit when desired); omit
+    when the patch author found and filed the Bugzilla PR themselves (never
+    repeat the author's own name as `Reported by:`).
   - `Fixes:		<sha12> ("exact subject")` — verified against `<sha>^` in full
     (non-shallow) git history (see
     [commit-message-guide.md](./references/commit-message-guide.md)).
@@ -282,9 +309,10 @@ wrapped lines**, covering these parts in order:
   - `MFC with:	<sha12>` — only when merging depends on another un-MFC'd
     commit.
   - `Security:	<reference>` — only when assigned by `secteam@`.
-  - `Signed-off-by:	Name <email>` — Developer Certificate of Origin using the
-    human author's real, contactable email address (never
-    `users.noreply.github.com`; enforced by FreeBSD GitHub CI `checklist.yml`).
+  - `Signed-off-by: Name <email>` — Developer Certificate of Origin using a
+    **single space** after the colon (not a tab; enforced literally by FreeBSD
+    GitHub CI `.github/workflows/checklist.yml`) and the human author's real,
+    contactable email address (never `users.noreply.github.com`).
   - `Pull Request:	https://github.com/freebsd/freebsd-src/pull/<###>` — when
     landed from a GitHub PR (added when known; never invent a PR number).
   - `Differential Revision:	https://reviews.freebsd.org/D<###>` — **must be
@@ -315,21 +343,34 @@ BASE_SHA="$(git -C "$TARGET_TREE" rev-parse HEAD)"
 git -C "$TARGET_TREE" checkout -B fix/<topic>
 git -C "$TARGET_TREE" commit -F commit.txt -- <files>
 
-# Export v1 patch (omit -v so Subject: uses [PATCH], then prefix v1-):
+# Export first public submission (omit -v so Subject: uses [PATCH], then prefix v1-):
 PATCH_TMP="$(git -C "$TARGET_TREE" format-patch --base="$BASE_SHA" \
     -o "$ISSUE_DIR" -1)"
 PATCH_FILE="$ISSUE_DIR/v1-$(basename "$PATCH_TMP")"
 mv "$PATCH_TMP" "$PATCH_FILE"
 
-# Follow-up revisions (v2+): pass -v N:
+# Follow-up public revisions (v2+, ONLY after an earlier patch was submitted):
 # PATCH_FILE="$(git -C "$TARGET_TREE" format-patch --base="$BASE_SHA" -v 2 \
 #     -o "$ISSUE_DIR" -1)"
 
-# Run FreeBSD's style(9) checker and whitespace check:
+# Run FreeBSD's style(9) checker, mailinfo/apply checks, and whitespace check:
 (cd "$TARGET_TREE" && perl tools/build/checkstyle9.pl --patch "$PATCH_FILE")
 (cd "$TARGET_TREE" && perl tools/build/checkstyle9.pl --branch "${BASE_SHA}..HEAD")
 git -C "$TARGET_TREE" diff --check "${BASE_SHA}..HEAD"
+git mailinfo /dev/null /dev/null < "$PATCH_FILE"
+# Verify clean application on an unmodified main (and releng/stable if MFCing) tree:
+git -C "$CLEAN_MAIN_TREE" apply --check "$PATCH_FILE"
 ```
+
+- **First public submission uses `[PATCH]`**: Even if local draft iterations
+  occurred before filing, omit `-v` so the first patch uploaded to Bugzilla or
+  sent for review has `Subject: [PATCH] <subject>`, not `[PATCH v2]`.  Reserve
+  `-v 2`+ for revisions superseding an already-submitted public patch.
+- **Re-verify after any manual patch edit**: If trailers or commit prose are
+  edited directly in the exported `.patch` file, re-run `git mailinfo`,
+  `git apply --check` against clean `main` (and against `releng/*` /
+  `stable/*` when `MFC after:` is present), `checkstyle9.pl --patch`, and a
+  CR / trailing-whitespace / <=72-column check before uploading.
 
 - **Audit `checkstyle9.pl` and CI rules carefully**: `checkstyle9.pl` prints a
   banner noting it is experimental, so fix every real `style(9)` error
@@ -367,7 +408,12 @@ git -C "$TARGET_TREE" diff --check "${BASE_SHA}..HEAD"
   - **Bugzilla `[patch]` attachment (`https://bugs.freebsd.org/bugzilla/`)**:
     Upload `<issue-dir>/vN-0001-<subject>.patch` (`text/plain`) to the filed
     PR, tick the **`[patch]` checkbox** (under "Show Advanced Fields"), and
-    mark superseded patch attachments obsolete on follow-up revisions.
+    mark superseded patch attachments obsolete on follow-up revisions.  After
+    uploading, check the PR's metadata: add active subsystem committers (from
+    `MAINTAINERS` / `git shortlog`) to `CC` if `CC` is empty, add `patch` to
+    `Keywords`, and avoid posting a redundant long comment when an RCA comment
+    is already present (a brief 1–2 line verification note when updating `CC` /
+    `Keywords` is optional).
   - **Private `secteam@FreeBSD.org` / `security-officer@FreeBSD.org` email**:
     Mandatory for security vulnerabilities affecting supported releases.
 
@@ -378,26 +424,35 @@ git -C "$TARGET_TREE" diff --check "${BASE_SHA}..HEAD"
 - Upstream FreeBSD `main` (`-CURRENT`) was fetched and checked first to confirm
   the bug is still unfixed upstream (and the patch is based on `main` unless
   explicitly scoped to a `stable/N`-only bug).
-- Root cause confirmed in source; fix is minimal, obeys FreeBSD `style(9)`
+- Live Bugzilla PR metadata and comments were checked (when a PR exists), the
+  patch is strictly scoped to that PR's root cause and one subsystem, and the
+  first public submission uses `[PATCH]` (not `[PATCH v2]`).
+- Root cause confirmed in source; all consumers of modified invariants and
+  integer conversions were audited; fix is minimal, obeys FreeBSD `style(9)`
   (including `return (...);`, hard tabs, top-of-block declarations, no `//`
   comments, no trailing whitespace), and respects `WITNESS` lock order,
   `M_NOWAIT`/`M_WAITOK` context, and UMA/`refcount(9)` lifetimes.
-- `make freebsd` succeeded after the final code change.
+- `make freebsd` succeeded after the final code change (exporting external
+  LLVM `XAR`..`XSTRIPBIN` when the worktree toolchain uses
+  `MK_LLVM_BINUTILS_BOOTSTRAP=no`).
 - `make freebsd-install` installed `/boot/kernel` into the exact QCOW2 overlay
   (leaving base VM images untouched) used for testing.
-- `./syzkaller/bin/syz-crush` or single-VM QEMU reproduction ran against that
-  updated overlay and no longer triggered the bug.
+- `./syzkaller/bin/syz-crush` or single-VM QEMU reproduction (plus targeted
+  boundary/flag edge cases) ran against that updated overlay and no longer
+  triggered the bug.
 - Commit message uses plain, distilled language, keeps **every prose paragraph
   within five wrapped lines** hard-wrapped at <=72 columns, includes a verbatim
   code excerpt, states user-visible impact and trigger reach, verifies `Fixes:`
   against `<sha>^` in full git history, uses proper FreeBSD trailers (`PR:`,
-  `Reported by:`, `Fixes:`, `MFC after:`, `Signed-off-by:` with real
-  contactable email, and `Differential Revision:` last if present), and calls
-  out any `TODO-pr-number` placeholder plainly.
-- Exported `<issue-dir>/vN-0001-<subject>.patch` passed
-  `tools/build/checkstyle9.pl` (with any intentional file-local style
-  exceptions documented) and `git diff --check`, and targets a single FreeBSD
-  submission channel.
+  `Reported by:` omitted when the author filed the PR themselves, `Fixes:`,
+  `MFC after:`, `Signed-off-by: Name <email>` with a single space after the
+  colon and real contactable email, and `Differential Revision:` last if
+  present), and calls out any `TODO-pr-number` placeholder plainly.
+- Exported (and any hand-edited) `<issue-dir>/vN-0001-<subject>.patch` passed
+  `tools/build/checkstyle9.pl`, `git diff --check`, `git mailinfo`, and clean
+  `git apply --check` on `main` (and on `releng/*` / `stable/*` when
+  `MFC after:` is set), targets a single FreeBSD submission channel, and has
+  Bugzilla `CC` / `patch` keyword hygiene noted when uploaded to Bugzilla.
 - Hand-off states the verdict in the first line, tested FreeBSD branch/release
   and `main` commit SHA, files changed, plain-language root cause, exact
   `make freebsd` / `make freebsd-install` / `checkstyle9.pl` / reproducer

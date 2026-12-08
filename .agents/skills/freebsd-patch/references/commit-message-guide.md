@@ -132,12 +132,12 @@ Put **strictly one trailer per line**, tab-aligned per
 
 ```text
 PR:		296291
-Reported by:	syzkaller
+Reported by:	External Reporter <reporter@example.com>
 Reviewed by:	<committer>
 Tested by:	<tester>
 Fixes:		1a2b3c4d5e6f ("subsys: exact subject of regressing commit")
 MFC after:	1 week
-Signed-off-by:	Your Name <you@example.com>
+Signed-off-by: Your Name <you@example.com>
 Differential Revision:	https://reviews.freebsd.org/D54321
 ```
 
@@ -147,9 +147,12 @@ Rules for each trailer:
   **Never invent a PR number.**  If the Bugzilla PR from `freebsd-bug-report`
   has not been filed yet, omit `PR:` or place an explicit `PR:		TODO-pr-number`
   placeholder and call it out plainly at hand-off.
-- **`Reported by:`**: Credits someone *else* (`syzkaller`, or `Name <email>`,
-  or FreeBSD login).  Omit when the patch author found and filed the Bugzilla
-  PR themselves.
+- **`Reported by:`**: Credits someone *else* (`Name <email>`, FreeBSD login, or
+  an external system/bot when crediting someone other than the author).  **Omit
+  `Reported by:` when the patch author found and filed the Bugzilla PR
+  themselves** — do not repeat the author's own name in `Reported by:` and do
+  not default to `Reported by: syzkaller` when the human author is already the
+  PR reporter (`From:`, `PR:`, and `Signed-off-by:` already credit them).
 - **`Reviewed by:` / `Tested by:` / `Approved by:`**: Include only after real
   reviewers, testers, or mentors/core/so have actually reviewed, tested, or
   approved the change — never pre-fill speculatively.
@@ -167,9 +170,11 @@ Rules for each trailer:
 - **`Security:`**: Vulnerability identifier (e.g., `CVE-...` or `FreeBSD-SA-...`)
   when assigned by `secteam@`.
 - **`Sponsored by:`**: Optional funding organization.
-- **`Signed-off-by:`**: Certifies the Developer Certificate of Origin using the
-  human author's real, contactable name and email address (never
-  `users.noreply.github.com`, matching `.github/workflows/checklist.yml`).
+- **`Signed-off-by:`**: Certifies the Developer Certificate of Origin using a
+  **single space** after the colon (`Signed-off-by: Name <email>`, **not** a
+  tab — `.github/workflows/checklist.yml` checks for the literal substring
+  `"Signed-off-by: "`) and the human author's real, contactable name and email
+  address (never `users.noreply.github.com`).
 - **`Pull Request:`**: Full GitHub PR URL
   (`https://github.com/freebsd/freebsd-src/pull/###`), populated when merging a
   GitHub PR; never invent a PR number.
@@ -255,10 +260,18 @@ Watch for two `Fixes:` traps:
 
 ## Versioning and Submission Rules
 
-- **Local patch revisions**: Export the initial revision without `-v` so
-  `Subject:` reads `[PATCH] <subject>`, saving it as
-  `<issue-dir>/v1-0001-<subject>.patch`.  Use `-v N` (`v2`, `v3`, ...) for
-  subsequent local revisions, keeping older files intact.
+- **Local patch revisions**: Export the **first public submission** without
+  `-v` so `Subject:` reads `[PATCH] <subject>`, saving it as
+  `<issue-dir>/v1-0001-<subject>.patch` — even if internal local drafts were
+  iterated before submission.  Use `-v N` (`v2`, `v3`, ...) only for
+  subsequent revisions that supersede a patch already submitted publicly,
+  keeping older local files intact.
+- **Post-export and post-edit verification**: After exporting (or hand-editing
+  trailers/prose in) a `.patch` file, run `git mailinfo /dev/null /dev/null <
+  "$PATCH_FILE"`, `tools/build/checkstyle9.pl --patch "$PATCH_FILE"`, and
+  `git apply --check "$PATCH_FILE"` on clean `main` (plus `releng/*` /
+  `stable/*` when `MFC after:` is present) to guarantee `git am` applies it
+  cleanly.
 - **Phabricator (`reviews.freebsd.org`)**: Keep the commit subject identical
   when updating (`git commit --amend && git arc update -m "<what changed>"
   HEAD`) so `git arc` updates the existing `D###` instead of creating a
@@ -269,7 +282,10 @@ Watch for two `Fixes:` traps:
   rebasing and force-pushing rather than adding merge commits.
 - **Bugzilla `[patch]` attachment**: Upload the revised
   `vN-0001-<subject>.patch` as `text/plain`, tick the **`[patch]`** checkbox,
-  and mark the previous patch attachment obsolete.
+  and mark the previous patch attachment obsolete.  Verify that active
+  subsystem committers are on the PR's `CC` list and that `patch` is added to
+  `Keywords`; if a root-cause comment is already posted on the PR, skip adding
+  a redundant long comment (an optional 1–2 line verification note is enough).
 - **One channel only**: Submit the patch through only one of Phabricator,
   GitHub PR, or Bugzilla unless a FreeBSD committer explicitly asks you to
   mirror it elsewhere.
@@ -316,5 +332,5 @@ cannot see stale or NULL pointers either.
 PR:		296291
 Fixes:		1a2b3c4d5e6f ("netmap: add kqueue support")
 MFC after:	1 week
-Signed-off-by:	Your Name <you@example.com>
+Signed-off-by: Your Name <you@example.com>
 ```
