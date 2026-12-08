@@ -1,16 +1,17 @@
 ---
 name: freebsd-bug-report
 description: >-
-  Write or review a FreeBSD kernel bug report for FreeBSD Bugzilla
-  (bugs.freebsd.org), the FreeBSD Security Team (secteam@FreeBSD.org /
-  security-officer@FreeBSD.org), or FreeBSD subsystem mailing lists before
-  submitting a patch — triaging security sensitivity and vendor upstreams
-  (sys/contrib/, contrib/, crypto/, sys/cddl/) first, verifying whether the bug
-  is still unfixed on upstream FreeBSD main (-CURRENT), discovering active
-  subsystem committers via MAINTAINERS, CODEOWNERS, and git log, writing a
-  plain-text (non-Markdown) report with Bugzilla metadata, uname -a, kernel
-  config, trimmed symbolized KDB/DDB crash excerpt, symptom-to-cause-to-impact
-  root-cause analysis, minimal reproduction steps, and attachment plan so the
+  Write or review a FreeBSD kernel bug report or follow-up root-cause analysis
+  comment (`rca.txt`) for FreeBSD Bugzilla (bugs.freebsd.org), the FreeBSD
+  Security Team (secteam@FreeBSD.org / security-officer@FreeBSD.org), or
+  FreeBSD subsystem mailing lists before submitting a patch — triaging security
+  sensitivity and vendor upstreams (sys/contrib/, contrib/, crypto/, sys/cddl/)
+  first, verifying whether the bug is still unfixed on upstream FreeBSD main
+  (-CURRENT), discovering active subsystem committers via MAINTAINERS,
+  CODEOWNERS, and git log, fetching existing PR comments when drafting a
+  follow-up `rca.txt`, and writing concise plain-text (non-Markdown) reports or
+  pure mechanism-only RCA comments (function names only, no file/line or
+  example clutter, one unwrapped line per paragraph for Bugzilla) so the
   resulting Bugzilla PR number can populate PR: in freebsd-patch.
 ---
 
@@ -41,9 +42,14 @@ Save the drafted report directly inside the target issue's working directory
 (for example, `.workdir/freebsd/issue-analysis/<hash>/`, without overwriting
 `report`) unless the user specifies another path:
 
-- **Public Bugzilla Problem Report (default)**: `<issue-dir>/bugzilla-report.txt`
-  — plain text (not Markdown) with a Bugzilla metadata header block at the top
-  and a paste-ready Description body below.
+- **Public Bugzilla Problem Report (default for new PRs)**:
+  `<issue-dir>/bugzilla-report.txt` — plain text (not Markdown) with a Bugzilla
+  metadata header block at the top and a paste-ready Description body below.
+- **Follow-up Bugzilla RCA comment (for an already-filed PR)**:
+  `<issue-dir>/rca.txt` — concise, paste-ready plain text (one unwrapped line
+  per paragraph) explaining only the general root cause and a brief fix
+  direction, without `Impact`, `Verification`, `How to Reproduce`, or
+  redundant section headings.
 - **Private security disclosure**: `<issue-dir>/security-report.eml` — plain
   text email addressed to `secteam@FreeBSD.org` or `security-officer@FreeBSD.org`
   (to be PGP-encrypted before sending).
@@ -228,48 +234,65 @@ git -C "$TARGET_TREE" log -n 15 --format="%h %ad %an <%ae> %s" \
 ## Writing the Root Cause
 
 FreeBSD strongly enforces **human accountability** in bug reports and rejects
-raw, unverified LLM dumps.  Verify every cited file path, line number, struct
-field, lock name, and call path directly in source before drafting.  If an LLM
-assisted with investigation or drafting, include a brief honest disclosure
-sentence before the root-cause analysis (matching the submitter's account
-practice) after verifying every technical claim against live source and VM
-output.
+raw, unverified LLM dumps.  Always verify every file path, line number, struct
+field, lock name, and call path directly in live source before drafting, while
+keeping the **written prose** concise and free of source-line or example noise.
 
-Order the root-cause prose **symptom -> cause -> impact**, keeping **every
-prose paragraph to at most five wrapped lines** (wrapped cleanly at 72–75
-columns, splitting multi-step causes at natural logical boundaries):
+When an LLM assisted with investigation or drafting, open the root-cause prose
+with this exact disclosure paragraph:
 
-- **Symptom (what the panic or trap literally shows, restated as a state)**:
-  Open with the concrete broken state shown by the splat — for example,
-  "`netmap_kqfilter()` dereferences a NULL `nm_selinfo` pointer at offset
-  `0xb0` (`si->kqueue_users++`), triggering a supervisor write page fault" —
-  plus the minimum context needed to see why that code runs at all.
-- **Cause (why that state arises)**: Cite the regressing commit as
-  `commit <sha12> ("subject")` if one is proven, then trace the concrete
-  missing bounds check, lock gap, lifetime error, or signedness bug carrying
-  every precondition it depends on.
-- **Impact (what it costs)**: State the concrete effect on a running FreeBSD
-  system (immediate kernel panic / denial of service, slab or stack
-  out-of-bounds access, use-after-free, leaked lock or permanently frozen
-  device queue) and what privilege or configuration reaches it, without
-  speculative claims that were not observed.
+```text
+Following is the root cause analysis.  Note that the analysis was performed with the assistance of an LLM, and we have tried our best to ensure its accuracy.
+```
 
-Avoid chronological commit-log order (untrusted input -> full call chain ->
-final panic) in the bug report: leading with the symptom lets a developer who
-does not maintain the subsystem follow the analysis immediately.
+Keep the root-cause analysis short, direct, and mechanism-focused:
 
-### Naming Functions and Numbers Selectively
+- **Follow-up Bugzilla RCA comments (`<issue-dir>/rca.txt`)**:
+  - **Fetch existing PR context first**: When the user gives an existing
+    Bugzilla PR URL or number (`show_bug.cgi?id=<N>`), inspect the ticket and
+    existing comments first (`curl -sS
+    https://bugs.freebsd.org/bugzilla/rest/bug/<N>/comment`) so the comment
+    complements prior discussion, avoids repeating the initial report, and
+    excludes unrelated sibling bugs from multi-bug patches.
+  - **Pure root cause + brief fix direction only**: Omit `Impact`,
+    `Verification` (including extra `-CURRENT` panic stack traces), `How to
+    Reproduce`, attachment lists, and extra section headings.  Aim for roughly
+    five to seven short paragraphs: the broken invariant or subsystem
+    constraint, the causal chain leading to the reported fault, and one closing
+    sentence summarizing the fix direction.
+  - **One unwrapped line per paragraph**: Do not manually wrap Bugzilla prose
+    at 72–75 columns; write each paragraph as a single line so Bugzilla's web
+    UI soft-wraps cleanly and remains easy to edit.
+- **New Bugzilla reports and emails (`bugzilla-report.txt`,
+  `security-report.eml`, `report.eml`)**:
+  - State the broken invariant and causal chain concisely without turning the
+    RCA into a long essay.  Keep `Impact` brief (and include it only when
+    needed for a new report or security disclosure; omit `Impact` and
+    `Verification` from follow-up `rca.txt` comments).
+  - For plain-text emails (`security-report.eml`, `report.eml`), wrap prose at
+    72–75 columns and keep each paragraph to at most five wrapped lines; for
+    Bugzilla web text (`bugzilla-report.txt` prose and `rca.txt`), write one
+    unwrapped line per paragraph.
 
+### Naming Functions and Keeping Prose General
+
+- **Cite function names, struct fields, and flag/macro names — not file paths
+  or line numbers.**  Verify exact `sys/...:LINE` locations in live source, but
+  omit file paths and line numbers from the RCA prose: line numbers drift
+  across `main` and `releng/*`, require noisy version caveats, and maintainers
+  search directly by function name.  (Keep tree-relative `sys/...:line` frames
+  only inside symbolized `KDB: stack backtrace:` crash excerpts.)
+- **Explain the general cause without listing specific trigger examples.**
+  Describe the broken check, missing clamp, lock gap, or accounting flaw
+  directly; omit raw fuzzing opcodes (for example, `0x299f`), specific test
+  argument values, lists of alternative trigger paths, and commit hashes unless
+  a single regressing commit is the sole explanation.
 - **Name only the functions that carry a step of the story.**  Drop generic
   syscall and VFS dispatch wrappers (`amd64_syscall()`, `devfs_kqfilter_f()`,
   `kern_kevent_generic()`) unless they carry a causal lock or check.
 - **Prefer plain action verbs over subsystem noun-stacks.**  Explain any
   FreeBSD-specific primitive (`NMG_LOCK()`, `NET_EPOCH`, `VOP_LOCK`, CAM CCB,
-  UMA zone) in a short plain clause where it first appears.
-- **Leave reproducer arithmetic trivia for `freebsd-patch`'s commit message.**
-  Keep only the numbers that directly explain the bug (such as a NULL field
-  offset visible in the trap header or a signedness boundary); omit long lists
-  of syscall arguments or buffer sizes.
+  UMA zone) briefly in plain words if it is not obvious from context.
 
 ## Compressing Without Breaking the Claim
 
@@ -318,16 +341,24 @@ Follow FreeBSD's *Writing FreeBSD Problem Reports* conventions closely:
 - **Plain-text mechanics (critical for FreeBSD Bugzilla and mailing lists)**:
   - **FreeBSD Bugzilla does not parse Markdown.**  Never put `###` Markdown
     headings, `**bold**`, `- [ ]` checkboxes, or triple-backtick ```` ``` ````
-    code fences into `<issue-dir>/bugzilla-report.txt`,
+    code fences into `<issue-dir>/rca.txt`, `<issue-dir>/bugzilla-report.txt`,
     `<issue-dir>/security-report.eml`, or `<issue-dir>/report.eml` — they
-    render as literal raw characters.  Use plain-text section headers
-    (`Description:`, `Environment:`, `Crash Excerpt:`, `Root Cause Analysis:`,
-    `How to Reproduce:`, `Attachments:`) and indentation instead.
+    render as literal raw characters.  For new Bugzilla reports or emails, use
+    plain-text section headers (`Description:`, `Environment:`,
+    `Crash Excerpt:`, `Root Cause Analysis:`, `How to Reproduce:`,
+    `Attachments:`) and indentation instead; for follow-up `rca.txt` comments,
+    omit section headers altogether.
   - **No `---` dividers inside email bodies** (which `git am` treats as
     end-of-message).
-  - **Wrap prose at 72–75 columns**, keep **every prose paragraph at most five
-    wrapped lines**, keep consistent person (`we`/`our` or `I`/`my`), and use
-    two spaces after sentence-ending full stops.
+  - **Match wrapping to the target channel**:
+    - **Bugzilla web forms and comments (`rca.txt`, `bugzilla-report.txt`
+      prose)**: write **one unwrapped line per paragraph** so Bugzilla soft-wraps
+      cleanly without ragged hard line breaks.
+    - **Plain-text emails (`security-report.eml`, `report.eml`)**: wrap prose
+      at 72–75 columns and keep every prose paragraph at most five wrapped
+      lines.
+    - Keep consistent person (`we`/`our` or `I`/`my`) and use two spaces after
+      sentence-ending full stops.
   - **Prefer native Bugzilla attachments** over external links for `repro.c`,
     `freebsd.config`, full `kernel.log`, and optional `.patch` files.  Use an
     external link (with an explicit `[TODO: artifact URL]` placeholder until
@@ -335,6 +366,18 @@ Follow FreeBSD's *Writing FreeBSD Problem Reports* conventions closely:
     attachment limit or when sending plain-text mailing-list mail.
 
 ## Skeleton Templates
+
+### Follow-Up Bugzilla RCA Comment (`<issue-dir>/rca.txt`)
+
+```text
+Following is the root cause analysis.  Note that the analysis was performed with the assistance of an LLM, and we have tried our best to ensure its accuracy.
+
+<One unwrapped paragraph stating the relevant subsystem invariant or hardware/locking constraint, naming only key functions and struct fields.>
+
+<One to three short unwrapped paragraphs tracing the missing check, accounting error, lock gap, or lifetime bug directly to the reported failure — function names and struct/flag names only; no file paths/line numbers, no raw opcode or trigger examples, no Impact/Verification sections.>
+
+<One short unwrapped sentence summarizing the fix direction.>
+```
 
 ### Bugzilla Problem Report (`<issue-dir>/bugzilla-report.txt`)
 
@@ -350,12 +393,9 @@ Suggested CC: <committer1>@FreeBSD.org, <committer2>@FreeBSD.org
 
 === Description (paste as plain text into Bugzilla) ===
 Description:
-We are reporting a <issue class> in the FreeBSD <subsystem> subsystem,
-reproducible on FreeBSD main (-CURRENT, commit <main-sha12>)<optional:
-and FreeBSD <release> (commit <rel-sha12>)>.
+We are reporting a <issue class> in the FreeBSD <subsystem> subsystem, reproducible on FreeBSD main (-CURRENT, commit <main-sha12>)<optional: and FreeBSD <release> (commit <rel-sha12>)>.
 
-The issue is triggered by <operation / syscall / ioctl / crafted input>
-and requires <privilege or configuration requirement>.
+The issue is triggered by <operation / syscall / ioctl / crafted input> and requires <privilege or configuration requirement>.
 
 Environment:
 - uname -a: <exact uname -a output from tested VM>
@@ -369,15 +409,11 @@ Crash Excerpt:
 with tree-relative sys/... paths>
 
 Root Cause Analysis:
-<Optional honest disclosure if LLM-assisted, verified against source.>
+Following is the root cause analysis.  Note that the analysis was performed with the assistance of an LLM, and we have tried our best to ensure its accuracy.
 
-<Symptom paragraph, <=5 wrapped lines at 72-75 columns.>
+<Short unwrapped cause paragraph(s) using function names and struct/flag names only, without file/line clutter or specific trigger examples.>
 
-<Cause paragraph(s), <=5 wrapped lines each, naming regressing commit
-as commit <sha12> ("subject") if proven.>
-
-<Impact paragraph, <=5 wrapped lines, stating observed consequence and
-privilege/config reach.>
+<Optional brief unwrapped impact sentence if needed for a new PR.>
 
 How to Reproduce:
 Download the attached repro.c on a FreeBSD <arch> system and run:
@@ -420,7 +456,13 @@ Crash Excerpt:
 <trimmed symbolized crash report>
 
 Root Cause Analysis:
-<Symptom -> cause -> impact in <=5-line paragraphs.>
+Following is the root cause analysis.  Note that the analysis was
+performed with the assistance of an LLM, and we have tried our best to
+ensure its accuracy.
+
+<Concise cause and security-impact paragraphs in <=5 wrapped lines at
+72-75 columns, citing function names and struct/flag names without
+file/line or trigger-example clutter.>
 
 How to Reproduce:
 <Minimal steps + attached PoC reproducer.>
@@ -471,13 +513,21 @@ Once the Bugzilla Problem Report is filed:
   with zero host-specific paths or mixed revisions.
 - Trigger mechanism and privilege/configuration requirements are stated
   plainly.
-- Root-cause prose follows **symptom -> cause -> impact**, keeps every prose
-  paragraph within five wrapped lines at 72–75 columns, names only causal
-  functions, preserves all preconditions, and verifies every thread subject in
-  multi-thread races or LORs.
+- For follow-up Bugzilla RCA comments (`<issue-dir>/rca.txt`), existing PR
+  comments were fetched via the Bugzilla REST API first so the comment aligns
+  with prior discussion and excludes unrelated sibling bugs.
+- Root-cause prose opens with the standard LLM-assistance disclosure when LLM-
+  assisted, stays concise and mechanism-focused (citing function names and
+  struct/flag names without `sys/...:LINE` clutter or specific trigger/opcode
+  examples), preserves all preconditions, verifies every thread subject in
+  races/LORs, and omits `Impact`, `Verification`, and `How to Reproduce` in
+  follow-up `rca.txt` comments.
 - Formatting is strictly Bugzilla- and email-safe plain text: zero Markdown
   `###` headings, `**bold**`, checkboxes, ```` ``` ```` fences, ANSI escapes,
-  `\r` characters, or email-body `---` separators.
+  `\r` characters, or email-body `---` separators; Bugzilla web prose
+  (`rca.txt` and `bugzilla-report.txt`) uses one unwrapped line per paragraph,
+  while email drafts (`security-report.eml` and `report.eml`) wrap at 72–75
+  columns (at most five wrapped lines per paragraph).
 - Person (`we`/`our` or `I`/`my`) is consistent throughout, with two spaces
   after sentence-ending full stops.
 - Large reproducers, custom configs, full `kernel.log`, and any Bugzilla patch
