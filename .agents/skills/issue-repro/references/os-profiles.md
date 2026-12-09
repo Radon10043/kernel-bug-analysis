@@ -168,17 +168,17 @@ x86_64-linux-musl-gcc -O2 -Wno-stringop-overflow -fPIE -pie -mno-red-zone \
 ## NetBSD
 
 - **Architectures and QEMU topology**:
-  - `amd64`: booted from `/netbsd` inside a raw/QCOW2 disk image under `qemu-system-x86_64 -snapshot -serial stdio` (`wd0a` root on IDE `-hda`, `e1000`/`wm0` networking with `hostfwd`).
+  - `amd64`: booted from `/netbsd` inside a raw/QCOW2 disk image under `qemu-system-x86_64 -snapshot -serial stdio` via `scripts/netbsd/qemu.sh` (`wd0`/`dk0` root on IDE `-hda`, `e1000`/`wm0` or `virtio-net-pci`/`vioif0` networking with `hostfwd`, `virtio-rng-pci`).
 - **Clean build config (`netbsd.config`) and artifacts**:
-  - Copy canonical `config/netbsd/netbsd.config` (when present, or clean `GENERIC` without `KCOV` / `KASAN=1` / `KCSAN` / `KMSAN`) into `<hash>/netbsd.config`.
-  - Cross-built from Linux via `./build.sh -m amd64 -U -T ../tools -V MKCTF=no tools kernel=<CONF>`, producing bootable `netbsd` (installed at `/netbsd` inside a copy/overlay of the guest image with `/fastboot`) and debug symbol image `netbsd.gdb` (`KernelObject = "netbsd.gdb"`).
+  - Copy canonical `config/netbsd/netbsd.config` (or clean `GENERIC` without `KCOV` / `KASAN=1` / `KCSAN` / `KMSAN`) into `<hash>/netbsd.config`.
+  - Cross-built from Linux via `make netbsd` (`scripts/netbsd/build.sh` running `./build.sh -m amd64 -U -u -T <tools> -O <obj> -V MKCTF=no tools kernel.gdb=<CONF>`), producing bootable `netbsd` (installed at `/netbsd` inside a QCOW2 overlay via `scripts/netbsd/install-kernel.py` with `/fastboot`) and debug symbol image `netbsd.gdb` (`KernelObject = "netbsd.gdb"`).
 - **Fuzzing config versus clean NetBSD**:
-  - Fuzzing `GENERIC_SYZKALLER` configs enable `KCOV`, `makeoptions KASAN=1` + `options KASAN` + `no options SVS` (or `KCSAN`/`KMSAN`/`UBSan`), `DIAGNOSTIC` (`KASSERT`), and `LOCKDEBUG`.
-  - Ensure `sysctl` sets `ddb.onpanic=1`, `ddb.lines=0`, `ddb.maxwidth=0`, and `ddb.commandonenter="show registers;bt;show panic;ps;show all locks"` so panics emit full DDB tracebacks (`at netbsd:<func>+0x...`) to serial console.
+  - Fuzzing `SYZKALLER` configs enable `DEBUG`, `LOCKDEBUG`, `makeoptions KASAN=1` + `options KASAN` + `no options SVS` + `POOL_QUARANTINE` + `KASAN_PANIC` (or `KCSAN`/`KMSAN`/`KUBSAN`), `KCOV`, `FAULT`, and `pseudo-device vhci`. Note that stock NetBSD `GENERIC` already enables `options DIAGNOSTIC` (`KASSERT`).
+  - Ensure `sysctl` sets `ddb.lines=0`, `ddb.maxwidth=0`, and either `ddb.onpanic=0` (unattended traceback + reboot) or `ddb.onpanic=1` + `ddb.commandonenter="show registers;bt;show panic;ps;show all locks"` so panics emit full DDB tracebacks (`at netbsd:<func>+0x...`) to serial console.
 - **Standalone clean-kernel reproducer execution**:
-  - Compile C reproducers inside the NetBSD VM with `gcc`/`cc -O2 -pthread` (or cross-compile via `$TOOLS/bin/x86_64--netbsd-gcc`), upload via `scp`, and run over `ssh`. Attach crafted raw disk images via `vndconfig vnd0 disk.img` (`/dev/vnd0a` / `/dev/vnd0d`) and detach with `vndconfig -u vnd0`.
+  - Convert `.syz`/`.prog` via `scripts/netbsd/prog2c.sh` and compile C reproducers inside the NetBSD VM with `cc -O2 -pthread` via `scripts/netbsd/exec-c.sh` (or cross-compile with `scripts/netbsd/exec-c.sh --cross` using `$TOOLS/bin/x86_64--netbsd-gcc --sysroot=$DEST`), or run `.syz` via `scripts/netbsd/exec-syz.sh`. Attach crafted raw disk images via `vndconfig vnd0 disk.img` (`/dev/vnd0a` / `/dev/vnd0d`) and detach with `vndconfig -u vnd0`.
 - **Symbolization and patch rules**:
-  - Symbolize with `-os=netbsd -arch=amd64 -kernel_obj="$NETBSD_OBJ_DIR" -kernel_src="$WORKSPACE/kernel/netbsd"` (`netbsd.gdb` inside `$NETBSD_OBJ_DIR`). Follow NetBSD KNF (`share/misc/style`), `kmem(9)` (`KM_SLEEP` vs `KM_NOSLEEP`), `mutex(9)`/`rwlock(9)`/`pserialize(9)`/`psref(9)` rules, and `copyin`/`copyout` checks.
+  - Symbolize with `scripts/netbsd/symbolize.sh -s "$WORKSPACE/kernel/netbsd" -l "$ISSUE_DIR/kernel.log" --output "$ISSUE_DIR/report"` (or `syz-symbolize -os=netbsd -arch=amd64 -kernel_obj="$NETBSD_OBJ_DIR" -kernel_src="$WORKSPACE/kernel/netbsd"`, where `$NETBSD_OBJ_DIR` contains `netbsd.gdb`). Follow NetBSD KNF (`share/misc/style`: unparenthesized `return`, `SET_ERROR()` where appropriate), `kmem(9)` (`KM_SLEEP` vs `KM_NOSLEEP`), `pool_cache(9)` (`PR_WAITOK` vs `PR_NOWAIT`), `mutex(9)`/`rwlock(9)`/`pserialize(9)`/`psref(9)` rules, and `copyin`/`copyout` checks.
 
 ## Fuchsia
 

@@ -20,8 +20,8 @@ Use this skill to turn raw syzkaller fuzzing outputs into self-contained, indepe
 
 It complements per-OS bugfix and upstream reporting skills:
 
-- **Kernel bugfix and patch skills** (`linux-patch`, `freebsd-patch`, `redoxos-patch`, `arceos-patch`, `openbsd-kernel-bugfix`, `asterinas-kernel-bugfix`): Use when applying a patch into `kernel/<os>`, rebuilding and installing the patched kernel, proving in QEMU, `redoxer`, or `syz-crush` that the reproducer no longer triggers the crash, and exporting verified patch files.
-- **Upstream reporting skills** (`linux-bug-report-email`, `freebsd-bug-report`, `redoxos-bug-report`, `arceos-bug-report`, `asterinas-bug-report`): Use when turning a verified `<hash>/` package into an upstream LKML bug report email, FreeBSD Bugzilla or security report, Redox GitLab issue, or GitHub issue.
+- **Kernel bugfix and patch skills** (`linux-patch`, `freebsd-patch`, `netbsd-patch`, `redoxos-patch`, `arceos-patch`, `openbsd-kernel-bugfix`, `asterinas-kernel-bugfix`): Use when applying a patch into `kernel/<os>`, rebuilding and installing the patched kernel, proving in QEMU, `redoxer`, or `syz-crush` that the reproducer no longer triggers the crash, and exporting verified patch files.
+- **Upstream reporting skills** (`linux-bug-report-email`, `freebsd-bug-report`, `netbsd-bug-report`, `redoxos-bug-report`, `arceos-bug-report`, `asterinas-bug-report`): Use when turning a verified `<hash>/` package into an upstream LKML bug report email, FreeBSD Bugzilla or NetBSD GNATS/security report, Redox GitLab issue, or GitHub issue.
 
 Consult these bundled resources as needed:
 
@@ -60,7 +60,7 @@ Confirm `kernel/<os>` is checked out at a clean upstream commit (`git -C kernel/
   - Boot freshly built `bzImage` / `Image` directly via QEMU `-kernel` over a `-snapshot` Debian/Ubuntu disk (`scripts/linux/qemu.sh` with `console=ttyS0 ftrace_dump_on_oops`).
   - Execute standalone binaries or `.syz` programs over SSH (`scripts/linux/exec-c.sh` / `scripts/linux/exec-syz.sh`).
 - **Disk-booted full VMs (`asterinas`, `freebsd`, `openbsd`, `netbsd`, `redoxos`)**:
-  - Install the clean kernel into a sparse image copy or QCOW2 copy-on-write overlay (`bzImage` via `scripts/asterinas/install-kernel.sh`; `/boot/kernel` via `scripts/freebsd/install-kernel.py`; `/bsd` on OpenBSD; `/netbsd` on NetBSD; `/usr/lib/boot/kernel` in `redox.img` with QMP `--auto-boot` on RedoxOS) so base images stay untouched.
+  - Install the clean kernel into a sparse image copy or QCOW2 copy-on-write overlay (`bzImage` via `scripts/asterinas/install-kernel.sh`; `/boot/kernel` via `scripts/freebsd/install-kernel.py`; `/bsd` via `scripts/openbsd/install-kernel.py`; `/netbsd` via `scripts/netbsd/install-kernel.py`; `/usr/lib/boot/kernel` in `redox.img` with QMP `--auto-boot` on RedoxOS) so base images stay untouched.
   - Boot with `-snapshot` and configure unattended serial backtraces (`ddb.panic=0` + `ddb.max_line=0` on OpenBSD; `ddb.onpanic=1` + `ddb.lines=0` + `ddb.commandonenter` on NetBSD; KDB backtraces on FreeBSD) before running reproducers over SSH.
 - **Android virtual and physical targets (`android`)**:
   - Boot clean GKI / vendor `bzImage` or `Image` + `initramfs.img` under Cuttlefish (`launch_cvd -daemon -kernel_path=... -initramfs_path=...`), QEMU/AVD, or `adb`-attached hardware.
