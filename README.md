@@ -7,6 +7,7 @@ Clone the kernel trees and syzkaller:
 git clone https://github.com/torvalds/linux kernel/linux
 git clone https://github.com/freebsd/freebsd-src kernel/freebsd
 git clone https://github.com/openbsd/src kernel/openbsd
+git clone https://github.com/NetBSD/src kernel/netbsd
 git clone https://github.com/asterinas/asterinas kernel/asterinas
 git clone https://github.com/google/syzkaller
 ```
@@ -86,6 +87,30 @@ scripts/openbsd/exec-c.sh    # or scripts/openbsd/exec-syz.sh
 scripts/openbsd/symbolize.sh
 ```
 
+### NetBSD
+
+```bash
+# Create NetBSD VM image under image/netbsd/ (or symlink existing images there)
+scripts/netbsd/create-image.py -i 10.1
+
+# Cross-build NetBSD kernel on Linux host (outputs netbsd and netbsd.gdb to kernel/netbsd/build/obj)
+# Pass --distribution once when you also need the sysroot for `make syzutils-netbsd` or `exec-c.sh --cross`:
+make netbsd
+
+# Cross-build syzkaller host tools + bin/netbsd_amd64 on Linux (requires tools/ and dest/ sysroot)
+make syzutils-netbsd
+
+# Install the newly built /netbsd into a QCOW2 overlay (leaves base image untouched)
+NETBSD_IMAGE=image/netbsd/netbsd.qcow2 \
+NETBSD_OVERLAY=repro/netbsd-test.qcow2 \
+    make netbsd-install
+
+# Single-shot repro
+scripts/netbsd/qemu.sh -i repro/netbsd-test.qcow2
+scripts/netbsd/exec-c.sh     # or scripts/netbsd/exec-syz.sh
+scripts/netbsd/symbolize.sh
+```
+
 ### Asterinas
 
 ```bash
@@ -132,6 +157,10 @@ Use `printf()` (or `CTR*` with `options KTR`) for kernel diagnostics; FreeBSD KD
 ### OpenBSD
 
 Use `printf()` (or `db_printf()`) for kernel diagnostics; OpenBSD DDB automatically prints symbolic stack backtraces (`Stopped at ...`) to the serial console on panic/trap when `ddb.panic=1` (`ddb.max_width=0` and `ddb.max_line=0` disable 80-column wrapping and `--db_more--` pagination).
+
+### NetBSD
+
+Use `printf()` (or `db_printf()`) for kernel diagnostics; NetBSD DDB automatically prints symbolic stack backtraces (`cpuN: Begin traceback...`) to the serial console on panic (`ddb.lines=0` and `ddb.maxwidth=0` disable pagination and 80-column wrapping, and `ddb.onpanic=0` prints the traceback and exits cleanly under QEMU `-no-reboot`).
 
 ### Asterinas
 
