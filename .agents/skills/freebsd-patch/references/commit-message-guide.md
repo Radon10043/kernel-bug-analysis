@@ -83,16 +83,20 @@ body line at **<=72 columns** (after 8-column tab expansion), and keeping
   publication.  For a regression, cite `commit <sha12> ("subject")`.  State the
   two or three code facts that produce the invalid state and the concrete
   consequence.
-- **Impact and reach**: Cover two points concisely without meta-commentary:
-  - **Effect**: What happens to a running FreeBSD machine (kernel panic,
+- **Impact and reach (only when not already obvious above)**: Keep this brief
+  and omit a standalone paragraph if the mechanism paragraph already states the
+  panic/fault and trigger condition (avoid repeating the same low-memory or
+  panic statement in two consecutive paragraphs):
+  - **Effect**: State simply what fails on a running kernel (kernel panic,
     supervisor page fault, slab/stack out-of-bounds access, use-after-free,
-    hung lock or frozen CAM device queue), plus the reported `KASSERT` /
-    `WITNESS` / `ASan` splat when relevant.  Clarify whether the bug fires on
-    stock `-RELEASE` `GENERIC` or requires `INVARIANTS` / `WITNESS` / `KASAN`,
-    and clarify any misleading sanitizer or trap label in one sentence.
-  - **Reach**: What privilege, device access, configuration, or concurrency
-    triggers the bug (unprivileged syscall, root/wheel access to `/dev/netmap`
-    or `/dev/pass0`, `mdconfig` mount of a crafted image, or `SMP >= 2` race).
+    hung lock or frozen CAM device queue).  Do **not** spell out boilerplate
+    such as "panics stock `-RELEASE` `GENERIC` as well as `-CURRENT`"; mention
+    `INVARIANTS` / `WITNESS` / `KASAN` only when the crash depends on a debug
+    option or a misleading sanitizer/trap label needs one-sentence clarification.
+  - **Reach**: Mention privilege, device access, configuration, or concurrency
+    (`SMP >= 2`, root access to `/dev/netmap` or `/dev/pass0`, `mdconfig` mount
+    of a crafted image) only when it adds non-obvious context beyond the
+    failing function itself.
 - **The fix in imperative mood**: One or two imperative sentences ("Acquire
   ...", "Initialize ...", "Reject ...").  Drop "we can", "this patch", and
   "in order to fix this issue".  If a reviewer would ask why the fix sits
@@ -146,7 +150,10 @@ Rules for each trailer:
 - **`PR:`**: FreeBSD Bugzilla Problem Report number only (e.g., `PR:		296291`).
   **Never invent a PR number.**  If the Bugzilla PR from `freebsd-bug-report`
   has not been filed yet, omit `PR:` or place an explicit `PR:		TODO-pr-number`
-  placeholder and call it out plainly at hand-off.
+  placeholder and call it out plainly at hand-off.  Whenever a numeric `PR:` is
+  present (including after hand-editing a patch), verify it against the live
+  Bugzilla REST API (`https://bugs.freebsd.org/bugzilla/rest/bug/<N>?include_fields=id,summary,status`)
+  to catch mistyped or copied PR numbers before submission.
 - **`Reported by:`**: Credits someone *else* (`Name <email>`, FreeBSD login, or
   an external system/bot when crediting someone other than the author).  **Omit
   `Reported by:` when the patch author found and filed the Bugzilla PR
@@ -268,10 +275,11 @@ Watch for two `Fixes:` traps:
   keeping older local files intact.
 - **Post-export and post-edit verification**: After exporting (or hand-editing
   trailers/prose in) a `.patch` file, run `git mailinfo /dev/null /dev/null <
-  "$PATCH_FILE"`, `tools/build/checkstyle9.pl --patch "$PATCH_FILE"`, and
+  "$PATCH_FILE"`, `tools/build/checkstyle9.pl --patch "$PATCH_FILE"`,
   `git apply --check "$PATCH_FILE"` on clean `main` (plus `releng/*` /
   `stable/*` when `MFC after:` is present) to guarantee `git am` applies it
-  cleanly.
+  cleanly, and query the Bugzilla REST API for any `PR: <N>` trailer to verify
+  its `summary` matches this bug (state explicitly if offline).
 - **Phabricator (`reviews.freebsd.org`)**: Keep the commit subject identical
   when updating (`git commit --amend && git arc update -m "<what changed>"
   HEAD`) so `git arc` updates the existing `D###` instead of creating a
@@ -320,8 +328,7 @@ is still NULL.
 
 It then acquires NMG_LOCK() and increments si->kqueue_users at offset
 0xb0 of a NULL pointer, causing a supervisor write page fault panic
-on stock GENERIC kernels (SMP >= 2) for any caller able to open
-/dev/netmap.
+under SMP >= 2 for any caller able to open /dev/netmap.
 
 Acquire NMG_LOCK() in netmap_kqfilter() before checking priv->np_nifp
 and priv->np_si[], rejecting unregistered descriptors cleanly.

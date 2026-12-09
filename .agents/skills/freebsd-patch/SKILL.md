@@ -280,11 +280,14 @@ wrapped lines**, covering these parts in order:
   gap, or regressing commit cited as `commit <sha12> ("subject")`, the helper
   that consumes or miscomputes it, and the concrete mechanism and numbers that
   produce the bad state.
-- **User-visible impact and trigger reach**: State what happens on a running
-  FreeBSD kernel (panic, memory corruption, use-after-free, hung lock/device
-  queue), whether it fires on stock `-RELEASE` `GENERIC` or requires
-  `INVARIANTS` / `WITNESS` / `KASAN`, and what privilege or setup triggers it.
-  Clarify misleading KASAN or trap titles in one sentence here.  Do **not** add
+- **User-visible impact (when not already stated above)**: State concisely what
+  happens on a running kernel (kernel panic, memory corruption, use-after-free,
+  hung lock/device queue) and any non-obvious trigger requirement.  Skip a
+  separate impact paragraph when the mechanism paragraph already makes the
+  panic/fault and trigger condition clear, and avoid boilerplate like "panics
+  stock `-RELEASE` `GENERIC` as well as `-CURRENT`" — mention `INVARIANTS` /
+  `WITNESS` / `KASAN` only when the crash depends on a debug option or a
+  misleading KASAN/trap title needs one-sentence clarification.  Do **not** add
   fuzzer provenance fluff or MFC sales pitches — `PR:`, `Reported by:`, and
   `MFC after:` speak for themselves.
 - **The fix in imperative mood**: State what the patch changes ("Acquire ...",
@@ -294,8 +297,11 @@ wrapped lines**, covering these parts in order:
   `prepare-commit-msg`, blank line above, **`Differential Revision:` strictly
   last** when present):
   - `PR:		<bugnumber>` — Bugzilla Problem Report number from
-    `freebsd-bug-report`; never invent one (use an explicit `TODO-pr-number`
-    placeholder and highlight it at hand-off if not filed yet).
+    `freebsd-bug-report`; never invent one (omit or use an explicit
+    `TODO-pr-number` placeholder and highlight it at hand-off if not filed yet),
+    and verify any populated `PR:` number against the live Bugzilla REST API
+    (`https://bugs.freebsd.org/bugzilla/rest/bug/<N>?include_fields=id,summary,status`)
+    to confirm its summary matches the bug being fixed.
   - `Reported by:	<Name <email>>` — include **only** when crediting someone
     else (an external reporter or a distinct tool credit when desired); omit
     when the patch author found and filed the Bugzilla PR themselves (never
@@ -369,8 +375,10 @@ git -C "$CLEAN_MAIN_TREE" apply --check "$PATCH_FILE"
 - **Re-verify after any manual patch edit**: If trailers or commit prose are
   edited directly in the exported `.patch` file, re-run `git mailinfo`,
   `git apply --check` against clean `main` (and against `releng/*` /
-  `stable/*` when `MFC after:` is present), `checkstyle9.pl --patch`, and a
-  CR / trailing-whitespace / <=72-column check before uploading.
+  `stable/*` when `MFC after:` is present), `checkstyle9.pl --patch`, a
+  CR / trailing-whitespace / <=72-column check, and a live Bugzilla REST API
+  check on any `PR: <N>` trailer (`id` and `summary` match this bug; note
+  explicitly if offline) before uploading.
 
 - **Audit `checkstyle9.pl` and CI rules carefully**: `checkstyle9.pl` prints a
   banner noting it is experimental, so fix every real `style(9)` error
@@ -442,17 +450,20 @@ git -C "$CLEAN_MAIN_TREE" apply --check "$PATCH_FILE"
   triggered the bug.
 - Commit message uses plain, distilled language, keeps **every prose paragraph
   within five wrapped lines** hard-wrapped at <=72 columns, includes a verbatim
-  code excerpt, states user-visible impact and trigger reach, verifies `Fixes:`
-  against `<sha>^` in full git history, uses proper FreeBSD trailers (`PR:`,
-  `Reported by:` omitted when the author filed the PR themselves, `Fixes:`,
-  `MFC after:`, `Signed-off-by: Name <email>` with a single space after the
-  colon and real contactable email, and `Differential Revision:` last if
-  present), and calls out any `TODO-pr-number` placeholder plainly.
+  code excerpt, states concrete failure impact concisely without redundant
+  `-RELEASE`/`-CURRENT` boilerplate or a duplicate impact paragraph, verifies
+  `Fixes:` against `<sha>^` in full git history, uses proper FreeBSD trailers
+  (`PR:` verified against live Bugzilla summary, `Reported by:` omitted when
+  the author filed the PR themselves, `Fixes:`, `MFC after:`, `Signed-off-by:
+  Name <email>` with a single space after the colon and real contactable email,
+  and `Differential Revision:` last if present), and calls out any
+  `TODO-pr-number` placeholder or offline `PR:` check plainly.
 - Exported (and any hand-edited) `<issue-dir>/vN-0001-<subject>.patch` passed
-  `tools/build/checkstyle9.pl`, `git diff --check`, `git mailinfo`, and clean
+  `tools/build/checkstyle9.pl`, `git diff --check`, `git mailinfo`, clean
   `git apply --check` on `main` (and on `releng/*` / `stable/*` when
-  `MFC after:` is set), targets a single FreeBSD submission channel, and has
-  Bugzilla `CC` / `patch` keyword hygiene noted when uploaded to Bugzilla.
+  `MFC after:` is set), and live Bugzilla `PR:` summary verification, targets a
+  single FreeBSD submission channel, and has Bugzilla `CC` / `patch` keyword
+  hygiene noted when uploaded to Bugzilla.
 - Hand-off states the verdict in the first line, tested FreeBSD branch/release
   and `main` commit SHA, files changed, plain-language root cause, exact
   `make freebsd` / `make freebsd-install` / `checkstyle9.pl` / reproducer
