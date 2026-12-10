@@ -11,8 +11,9 @@ description: >-
   CODEOWNERS, and git log, fetching existing PR comments when drafting a
   follow-up `rca.txt`, and writing concise plain-text (non-Markdown) reports or
   pure mechanism-only RCA comments (function names only, no file/line or
-  example clutter, one unwrapped line per paragraph for Bugzilla) so the
-  resulting Bugzilla PR number can populate PR: in freebsd-patch.
+  example clutter, one unwrapped line per paragraph <=500 columns for
+  Bugzilla) so the resulting Bugzilla PR number can populate PR: in
+  freebsd-patch.
 ---
 
 # FreeBSD Bug Report
@@ -47,9 +48,9 @@ Save the drafted report directly inside the target issue's working directory
   metadata header block at the top and a paste-ready Description body below.
 - **Follow-up Bugzilla RCA comment (for an already-filed PR)**:
   `<issue-dir>/rca.txt` — concise, paste-ready plain text (one unwrapped line
-  per paragraph) explaining only the general root cause and a brief fix
-  direction, without `Impact`, `Verification`, `How to Reproduce`, or
-  redundant section headings.
+  per paragraph, <=500 columns each) explaining only the general root cause and
+  a brief fix direction, without `Impact`, `Verification`, `How to Reproduce`,
+  or redundant section headings.
 - **Private security disclosure**: `<issue-dir>/security-report.eml` — plain
   text email addressed to `secteam@FreeBSD.org` or `security-officer@FreeBSD.org`
   (to be PGP-encrypted before sending).
@@ -260,9 +261,11 @@ Keep the root-cause analysis short, direct, and mechanism-focused:
     five to seven short paragraphs: the broken invariant or subsystem
     constraint, the causal chain leading to the reported fault, and one closing
     sentence summarizing the fix direction.
-  - **One unwrapped line per paragraph**: Do not manually wrap Bugzilla prose
-    at 72–75 columns; write each paragraph as a single line so Bugzilla's web
-    UI soft-wraps cleanly and remains easy to edit.
+  - **One unwrapped line per paragraph (<=500 columns)**: Do not manually wrap
+    Bugzilla prose at 72–75 columns; write each paragraph as a single line so
+    Bugzilla's web UI soft-wraps cleanly and remains easy to edit, and keep
+    each paragraph at **<=500 columns (characters)** (split or tighten any
+    longer paragraph at a natural logical boundary).
 - **New Bugzilla reports and emails (`bugzilla-report.txt`,
   `security-report.eml`, `report.eml`)**:
   - State the broken invariant and causal chain concisely without turning the
@@ -272,7 +275,7 @@ Keep the root-cause analysis short, direct, and mechanism-focused:
   - For plain-text emails (`security-report.eml`, `report.eml`), wrap prose at
     72–75 columns and keep each paragraph to at most five wrapped lines; for
     Bugzilla web text (`bugzilla-report.txt` prose and `rca.txt`), write one
-    unwrapped line per paragraph.
+    unwrapped line per paragraph and keep each paragraph at <=500 columns.
 
 ### Naming Functions and Keeping Prose General
 
@@ -352,8 +355,10 @@ Follow FreeBSD's *Writing FreeBSD Problem Reports* conventions closely:
     end-of-message).
   - **Match wrapping to the target channel**:
     - **Bugzilla web forms and comments (`rca.txt`, `bugzilla-report.txt`
-      prose)**: write **one unwrapped line per paragraph** so Bugzilla soft-wraps
-      cleanly without ragged hard line breaks.
+      prose)**: write **one unwrapped line per paragraph** so Bugzilla
+      soft-wraps cleanly without ragged hard line breaks, and keep each
+      paragraph at **<=500 columns (characters)** (split or tighten longer
+      paragraphs).
     - **Plain-text emails (`security-report.eml`, `report.eml`)**: wrap prose
       at 72–75 columns and keep every prose paragraph at most five wrapped
       lines.
@@ -372,9 +377,9 @@ Follow FreeBSD's *Writing FreeBSD Problem Reports* conventions closely:
 ```text
 Following is the root cause analysis.  Note that the analysis was performed with the assistance of an LLM, and we have tried our best to ensure its accuracy.
 
-<One unwrapped paragraph stating the relevant subsystem invariant or hardware/locking constraint, naming only key functions and struct fields.>
+<One unwrapped paragraph (<=500 columns) stating the relevant subsystem invariant or hardware/locking constraint, naming only key functions and struct fields.>
 
-<One to three short unwrapped paragraphs tracing the missing check, accounting error, lock gap, or lifetime bug directly to the reported failure — function names and struct/flag names only; no file paths/line numbers, no raw opcode or trigger examples, no Impact/Verification sections.>
+<One to three short unwrapped paragraphs (<=500 columns each) tracing the missing check, accounting error, lock gap, or lifetime bug directly to the reported failure — function names and struct/flag names only; no file paths/line numbers, no raw opcode or trigger examples, no Impact/Verification sections.>
 
 <One short unwrapped sentence summarizing the fix direction.>
 ```
@@ -525,9 +530,10 @@ Once the Bugzilla Problem Report is filed:
 - Formatting is strictly Bugzilla- and email-safe plain text: zero Markdown
   `###` headings, `**bold**`, checkboxes, ```` ``` ```` fences, ANSI escapes,
   `\r` characters, or email-body `---` separators; Bugzilla web prose
-  (`rca.txt` and `bugzilla-report.txt`) uses one unwrapped line per paragraph,
-  while email drafts (`security-report.eml` and `report.eml`) wrap at 72–75
-  columns (at most five wrapped lines per paragraph).
+  (`rca.txt` and `bugzilla-report.txt`) uses one unwrapped line per paragraph
+  with each paragraph <=500 columns (characters), while email drafts
+  (`security-report.eml` and `report.eml`) wrap at 72–75 columns (at most five
+  wrapped lines per paragraph).
 - Person (`we`/`our` or `I`/`my`) is consistent throughout, with two spaces
   after sentence-ending full stops.
 - Large reproducers, custom configs, full `kernel.log`, and any Bugzilla patch
