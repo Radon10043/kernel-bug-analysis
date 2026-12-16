@@ -8,6 +8,7 @@ import (
 
 	"github.com/Radon10043/kia/pkg/cli"
 	_ "github.com/Radon10043/kia/pkg/os/linux"
+	_ "github.com/Radon10043/kia/pkg/os/netbsd"
 	"github.com/Radon10043/kia/pkg/proc"
 )
 
