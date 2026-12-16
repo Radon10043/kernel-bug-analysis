@@ -176,15 +176,5 @@ pyrightconfig.json
 # End of https://www.toptal.com/developers/gitignore/api/python
 
 ### Customization ###
-email/
+bin/
 .workdir/
-syzkaller/
-
-repro/*
-patch/*
-kernel/*
-image/*
-!repro/.gitkeep
-!patch/.gitkeep
-!kernel/.gitkeep
-!image/.gitkeep
