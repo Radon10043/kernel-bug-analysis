@@ -7,6 +7,7 @@ import (
 	"syscall"
 
 	"github.com/Radon10043/kia/pkg/cli"
+	_ "github.com/Radon10043/kia/pkg/os/linux"
 	"github.com/Radon10043/kia/pkg/proc"
 )
 
