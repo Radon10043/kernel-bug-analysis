@@ -10,6 +10,7 @@ import (
 	_ "github.com/Radon10043/kia/pkg/os/freebsd"
 	_ "github.com/Radon10043/kia/pkg/os/linux"
 	_ "github.com/Radon10043/kia/pkg/os/netbsd"
+	_ "github.com/Radon10043/kia/pkg/os/openbsd"
 	"github.com/Radon10043/kia/pkg/proc"
 )
 
