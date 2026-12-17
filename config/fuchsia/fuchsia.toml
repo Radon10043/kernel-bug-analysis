@@ -1,0 +1,27 @@
+# Default Fuchsia (Zircon) build configuration for `kia build fuchsia`.
+# Configures a clean upstream `core.<board>` build without fuzzing or sanitizer
+# instrumentation unless explicitly enabled below or via CLI overrides.
+#
+# Common bug-reproduction overrides:
+# - Kernel sanitizer / fuzzing build: set `variants = ["kasan"]` (or
+#   `["kasan-sancov"]` with `"//src/testing/fuzzing/syzkaller"` in `with` and
+#   `embed_syz_executor = true` under `[artifacts]`).
+# - Lock dependency and scheduler invariant checks: add `"enable_lock_dep=true"`
+#   and `"scheduler_extra_invariant_validation=true"` to `gn_args`.
+# - Starnix Linux-ABI container issues: add `"//src/starnix/kernel"` (or the
+#   target Starnix test bundle) to `with`.
+
+product = "core"
+board = "x64"
+compilation_mode = "balanced"
+rbe_mode = "off"
+include_clippy = false
+variants = []
+with = ["//bundles/tools"]
+with_base = []
+gn_args = []
+
+[artifacts]
+fxfs_size = "2G"
+decompress_dwarf = true
+embed_syz_executor = false
