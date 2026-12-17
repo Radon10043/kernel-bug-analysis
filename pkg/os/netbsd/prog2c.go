@@ -2,7 +2,6 @@ package netbsd
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -324,7 +323,7 @@ func (t *Platform) runProg2C(cmd *cobra.Command, rt *platform.Runtime, o *Prog2C
 	}
 
 	if outPath == "-" {
-		_, err = io.WriteString(rt.Stdout, string(outBytes))
+		_, err = rt.Stdout.Write(outBytes)
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
