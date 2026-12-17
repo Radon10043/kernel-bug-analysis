@@ -87,10 +87,7 @@ gh pr list -R "<owner>/<repo>" --head "<BRANCH>" --state open
 gh pr create -R "<owner>/<repo>" --base "<BASE_BRANCH>" --head "<BRANCH>" --title "<pr-title>" --body "<pr-body>"
 ```
 
-- Structure the PR body concisely:
-  - **Summary**: what changed and why.
-  - **Commits**: brief list of commits when submitting multiple atomic commits.
-  - **Verification**: exact commands executed inside `<WORKTREE_PATH>` and their observed outcomes.
+- Write the PR body as a single concise paragraph describing what the PR does (avoid section headings, bullet lists, commit listings, or separate verification blocks).
 - Handle missing or unauthenticated `gh` gracefully:
   - If `permissioned-github` restricts direct API access, do **not** bypass it with `curl` or scripts; stop and tell the user why `gh` is required or blocked.
   - Otherwise, if `GH_TOKEN` or `GITHUB_TOKEN` is set, submit the PR via the GitHub REST API (`POST https://api.github.com/repos/<owner>/<repo>/pulls` with `head`, `base`, `title`, and `body`) and verify the returned `html_url`.
