@@ -123,3 +123,36 @@ func TestValidateCrushConfigRejectsPlaceholders(t *testing.T) {
 	require.Contains(t, err.Error(), "__WORKDIR__")
 	require.Contains(t, err.Error(), "vm.qemu_args")
 }
+
+func TestValidateCrushConfigInitrdAndHostFuzzer(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "fuchsia.cfg")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(`{
+  "target": "fuchsia/amd64",
+  "workdir": "`+tmp+`/work",
+  "syzkaller": "`+tmp+`/syz",
+  "vm": {
+    "initrd": "__INITRD__"
+  }
+}`), 0o644))
+
+	cfg, err := LoadCrushConfig(cfgPath)
+	require.NoError(t, err)
+	err = ValidateCrushConfig(cfg, cfgPath)
+	require.Error(t, err)
+	require.Equal(t, proc.ExitUsage, proc.ExitCode(err))
+	require.Contains(t, err.Error(), "vm.initrd")
+
+	// EnsureTargetExecprog only requires syz-execprog (not syz-executor).
+	syzDir := filepath.Join(tmp, "syz")
+	require.NoError(t, os.MkdirAll(filepath.Join(syzDir, "bin", "fuchsia_amd64"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(syzDir, "Makefile"), []byte("all:\n"), 0o644))
+	execprog := filepath.Join(syzDir, "bin", "fuchsia_amd64", "syz-execprog")
+	require.NoError(t, os.WriteFile(execprog, []byte{0x7f, 'E', 'L', 'F', 0x02}, 0o755))
+
+	var out, errBuf bytes.Buffer
+	r := &proc.Runner{DryRun: false, Stdout: &out, Stderr: &errBuf}
+	got, err := EnsureTargetExecprog(context.Background(), r, syzDir, "fuchsia", "amd64", 4, nil)
+	require.NoError(t, err)
+	require.Equal(t, execprog, got)
+}

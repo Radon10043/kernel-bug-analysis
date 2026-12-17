@@ -117,6 +117,50 @@ func EnsureTargetBinaries(
 	return execprogPath, executorPath, nil
 }
 
+// EnsureTargetExecprog returns the path to <syzDir>/bin/<os>_<arch>/syz-execprog
+// for HostFuzzer targets (such as Fuchsia) where syz-execprog runs on the host
+// and syz-executor is built inside the target OS tree rather than syzkaller.
+func EnsureTargetExecprog(
+	ctx context.Context,
+	r *proc.Runner,
+	syzDir, targetOS, syzArch string,
+	jobs int,
+	buildFn TargetBuildFunc,
+) (string, error) {
+	if jobs <= 0 {
+		jobs = 8
+	}
+	targetDir := filepath.Join(syzDir, "bin", fmt.Sprintf("%s_%s", targetOS, syzArch))
+	execprogPath := filepath.Join(targetDir, "syz-execprog")
+
+	if isExecutable(execprogPath) {
+		return execprogPath, nil
+	}
+	if err := checkSyzCheckout(syzDir); err != nil {
+		return "", err
+	}
+	if buildFn == nil {
+		return "", proc.UsageError("missing %s_%s syz-execprog under %q and no lazy-builder is registered", targetOS, syzArch, targetDir)
+	}
+
+	fmt.Fprintf(r.Stderr, "[kia] %s_%s syz-execprog missing; lazily building in %s...\n", targetOS, syzArch, syzDir)
+	if err := buildFn(ctx, r, syzDir, syzArch, jobs); err != nil {
+		return "", fmt.Errorf("lazy-build %s_%s syz-execprog: %w", targetOS, syzArch, err)
+	}
+	if r.DryRun {
+		return execprogPath, nil
+	}
+
+	if !isExecutable(execprogPath) {
+		return "", fmt.Errorf("lazy-build finished but %q is missing or not executable", execprogPath)
+	}
+	ok, elfErr := image.IsELF(execprogPath)
+	if elfErr != nil || !ok {
+		return "", fmt.Errorf("built binary %q is not a valid ELF file", execprogPath)
+	}
+	return execprogPath, nil
+}
+
 func checkSyzCheckout(syzDir string) error {
 	mk := filepath.Join(syzDir, "Makefile")
 	st, err := os.Stat(mk)

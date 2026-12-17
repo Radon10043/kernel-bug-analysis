@@ -26,6 +26,7 @@ type CrushConfig struct {
 	Syzkaller string `json:"syzkaller"`
 	VM        struct {
 		Kernel   string `json:"kernel"`
+		Initrd   string `json:"initrd"`
 		Rootfs   string `json:"rootfs"`
 		QEMUArgs string `json:"qemu_args"`
 	} `json:"vm"`
@@ -39,6 +40,7 @@ type CrushOpts struct {
 	RestartTime string
 	Jobs        int
 	NoCheck     bool
+	HostFuzzer  bool
 	ExtraArgs   []string
 	TargetBuild TargetBuildFunc
 }
@@ -71,6 +73,7 @@ func ValidateCrushConfig(cfg *CrushConfig, cfgPath string) error {
 		{"sshkey", cfg.SSHKey},
 		{"syzkaller", cfg.Syzkaller},
 		{"vm.kernel", cfg.VM.Kernel},
+		{"vm.initrd", cfg.VM.Initrd},
 		{"vm.rootfs", cfg.VM.Rootfs},
 		{"vm.qemu_args", cfg.VM.QEMUArgs},
 	}
@@ -100,6 +103,11 @@ func ValidateCrushConfig(cfg *CrushConfig, cfgPath string) error {
 	if cfg.VM.Kernel != "" {
 		if _, err := os.Stat(cfg.VM.Kernel); err != nil {
 			return proc.UsageError("vm.kernel %q from %q does not exist", cfg.VM.Kernel, cfgPath)
+		}
+	}
+	if cfg.VM.Initrd != "" {
+		if _, err := os.Stat(cfg.VM.Initrd); err != nil {
+			return proc.UsageError("vm.initrd %q from %q does not exist", cfg.VM.Initrd, cfgPath)
 		}
 	}
 	if cfg.Image != "" {
@@ -167,8 +175,14 @@ func RunCrush(ctx context.Context, r *proc.Runner, opts CrushOpts, sampleConfigH
 		if err != nil {
 			return err
 		}
-		if _, _, err := EnsureTargetBinaries(ctx, r, syzDir, targetOS, targetArch, opts.Jobs, opts.TargetBuild); err != nil {
-			return err
+		if opts.HostFuzzer || targetOS == "fuchsia" {
+			if _, err := EnsureTargetExecprog(ctx, r, syzDir, targetOS, targetArch, opts.Jobs, opts.TargetBuild); err != nil {
+				return err
+			}
+		} else {
+			if _, _, err := EnsureTargetBinaries(ctx, r, syzDir, targetOS, targetArch, opts.Jobs, opts.TargetBuild); err != nil {
+				return err
+			}
 		}
 	}
 
