@@ -9,6 +9,7 @@ import (
 	"github.com/Radon10043/kia/pkg/cli"
 	_ "github.com/Radon10043/kia/pkg/os/asterinas"
 	_ "github.com/Radon10043/kia/pkg/os/freebsd"
+	_ "github.com/Radon10043/kia/pkg/os/fuchsia"
 	_ "github.com/Radon10043/kia/pkg/os/linux"
 	_ "github.com/Radon10043/kia/pkg/os/netbsd"
 	_ "github.com/Radon10043/kia/pkg/os/openbsd"
