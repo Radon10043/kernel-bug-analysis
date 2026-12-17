@@ -330,8 +330,19 @@ func startSerialQEMU(ctx context.Context, args []string, logFile string) (*exec.
 	return cmd, cs, done, stop, nil
 }
 
+// WrapConsoleShellCR appends a split exit-status sentinel to cmd for a serial
+// shell. Multiline commands (such as heredocs) are separated by a newline so
+// closing delimiters remain alone on their line.
+func WrapConsoleShellCR(cmd string) string {
+	trimmed := strings.TrimRight(cmd, "\r\n")
+	if strings.ContainsAny(trimmed, "\r\n") {
+		return fmt.Sprintf("%s\necho \"__KBA_\"\"RC=$?\"\r", trimmed)
+	}
+	return fmt.Sprintf("%s; echo \"__KBA_\"\"RC=$?\"\r", trimmed)
+}
+
 func runConsoleShellCR(ctx context.Context, cs *qemu.ConsoleSession, cmd string, timeout time.Duration) error {
-	wrapped := fmt.Sprintf("%s; echo \"__KBA_\"\"RC=$?\"\r", strings.TrimRight(cmd, "\r\n"))
+	wrapped := WrapConsoleShellCR(cmd)
 	if err := cs.Send(ctx, wrapped); err != nil {
 		return err
 	}
@@ -389,16 +400,16 @@ func installNetBSDFromISO(ctx context.Context, rt *platform.Runtime, vmArgs []st
 	if err := cs.Send(ctx, "\r"); err != nil {
 		return err
 	}
-	if _, err := cs.Expect(ctx, `Install NetBSD to hard disk`, 120*time.Second); err != nil {
+	if _, err := cs.Expect(ctx, `Exit Install System`, 120*time.Second); err != nil {
 		return err
 	}
-	if err := cs.Send(ctx, "e"); err != nil {
+	if err := cs.Send(ctx, "e\r"); err != nil {
 		return err
 	}
 	if _, err := cs.Expect(ctx, `Run /bin/sh`, 60*time.Second); err != nil {
 		return err
 	}
-	if err := cs.Send(ctx, "a"); err != nil {
+	if err := cs.Send(ctx, "a\r"); err != nil {
 		return err
 	}
 	if _, err := cs.Expect(ctx, `# `, 60*time.Second); err != nil {
@@ -451,6 +462,7 @@ func installNetBSDFromISO(ctx context.Context, rt *platform.Runtime, vmArgs []st
 		{"installboot -v -o console=com0,speed=9600,timeout=1 /dev/rdk0 /mnt/usr/mdec/bootxx_ffsv2", 120 * time.Second},
 		{"(cd /mnt/dev && sh MAKEDEV all)", 300 * time.Second},
 		{"[ -e /mnt/dev/vhci ] || mknod /mnt/dev/vhci c 355 0", 60 * time.Second},
+		{"mkdir -p /mnt/kern /mnt/proc /mnt/dev/pts /mnt/var/shm", 60 * time.Second},
 	}
 	for _, p := range postCmds {
 		if err := sh(p.cmd, p.timeout); err != nil {
@@ -466,7 +478,7 @@ func installNetBSDFromISO(ctx context.Context, rt *platform.Runtime, vmArgs []st
 		`procfs\t/proc\tprocfs\trw`,
 		`tmpfs\t/var/shm\ttmpfs\trw,-m1777,-sram%25`,
 	} {
-		if err := sh(fmt.Sprintf("printf '%s\\n' >> /mnt/etc/fstab", line), 60*time.Second); err != nil {
+		if err := sh(fmt.Sprintf("printf '%%b\\n' '%s' >> /mnt/etc/fstab", line), 60*time.Second); err != nil {
 			return err
 		}
 	}
@@ -509,13 +521,12 @@ func installNetBSDFromISO(ctx context.Context, rt *platform.Runtime, vmArgs []st
 	if err := sh(fmt.Sprintf("echo '%s' > /mnt/root/.ssh/authorized_keys && chmod 600 /mnt/root/.ssh/authorized_keys", pubKey), 60*time.Second); err != nil {
 		return err
 	}
-	bootCfgCmd := "cat > /mnt/boot.cfg <<'EOF'\n" +
-		"menu=Boot normally:rndseed /var/db/entropy-file;consdev com0;boot\n" +
-		"menu=Boot single user:rndseed /var/db/entropy-file;consdev com0;boot -s\n" +
-		"menu=Drop to boot prompt:prompt\n" +
-		"default=1\n" +
-		"timeout=1\n" +
-		"EOF"
+	bootCfgCmd := "printf '%s\\n' " +
+		"'menu=Boot normally:rndseed /var/db/entropy-file;consdev com0;boot' " +
+		"'menu=Boot single user:rndseed /var/db/entropy-file;consdev com0;boot -s' " +
+		"'menu=Drop to boot prompt:prompt' " +
+		"'default=1' " +
+		"'timeout=1' > /mnt/boot.cfg"
 	if err := sh(bootCfgCmd, 60*time.Second); err != nil {
 		return err
 	}

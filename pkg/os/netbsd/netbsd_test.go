@@ -368,3 +368,14 @@ func TestSymbolizeProg2CExtractCreateImageAndCrushNetBSD(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, out.String(), "syz-crush -config "+cfgPath+" -infinite=false -restart_time=3m "+syzFile)
 }
+
+func TestWrapConsoleShellCR(t *testing.T) {
+	require.Equal(t,
+		"mount /dev/dk0 /mnt; echo \"__KBA_\"\"RC=$?\"\r",
+		netbsd.WrapConsoleShellCR("mount /dev/dk0 /mnt\n"),
+	)
+	require.Equal(t,
+		"cat <<'EOF'\nline1\nEOF\necho \"__KBA_\"\"RC=$?\"\r",
+		netbsd.WrapConsoleShellCR("cat <<'EOF'\nline1\nEOF\n"),
+	)
+}
