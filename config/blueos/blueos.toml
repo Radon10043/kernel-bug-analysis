@@ -1,0 +1,44 @@
+# Default BlueOS Kernel (BlueKernel) build configuration for `kia build blueos`.
+# Configures a clean debug GN/Ninja build on `qemu_riscv64` without KCOV or
+# KASAN instrumentation unless explicitly enabled below or via CLI overrides.
+#
+# Common bug-reproduction overrides:
+# - SyzOxide fuzzing / in-kernel syz-executor tree (`97d5d25531ec` + patches):
+#   set `app = "syz_runner"`, enable `kcov = true` and/or `kasan = true` under
+#   `[instrumentation]`, and pass `-syzkaller <dir>` when not at default path.
+# - Upstream standalone app or test target: set `target = "//shell:shell"` (or
+#   `"//example/fs:fs_example"`, `"//kernel/kernel:kernel_image"`,
+#   `"//kernel/kernel:kernel_unittest"`) and adjust `board` / `syscall_mode`.
+# - Alternative QEMU boards: pass `-arch aarch64` (`qemu_virt64_aarch64`),
+#   `-arch riscv32` (`qemu_riscv32`), or `-board qemu_mps2_an385`.
+
+app = "shell"
+build_type = "debug"
+syscall_mode = "dsc"
+lto = false
+
+[instrumentation]
+kcov = false
+kasan = false
+
+[arch.riscv64]
+board = "qemu_riscv64"
+kasan_mapping_offset = "0xdffffc0000000000"
+
+[arch.aarch64]
+board = "qemu_virt64_aarch64"
+
+[arch.riscv32]
+board = "qemu_riscv32"
+
+[arch.arm]
+board = "qemu_mps2_an385"
+
+# Optional extra GN arguments passed to `gn gen --args=...`:
+# [gn_args]
+# gnrt_mode = "build"
+
+# Optional Kconfig overrides layered onto the board defconfig (CONFIG_* keys):
+# [kconfig]
+# CONFIG_TICKS_PER_SECOND = 100
+# CONFIG_MAIN_THREAD_STACK_SIZE = 65536
