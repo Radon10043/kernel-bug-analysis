@@ -155,4 +155,12 @@ func TestValidateCrushConfigInitrdAndHostFuzzer(t *testing.T) {
 	got, err := EnsureTargetExecprog(context.Background(), r, syzDir, "fuchsia", "amd64", 4, nil)
 	require.NoError(t, err)
 	require.Equal(t, execprog, got)
+
+	// BlueOS is also a HostFuzzer target (in-kernel syz-executor linked into kernel.all).
+	blueosExecprog := filepath.Join(syzDir, "bin", "blueos_riscv64", "syz-execprog")
+	require.NoError(t, os.MkdirAll(filepath.Dir(blueosExecprog), 0o755))
+	require.NoError(t, os.WriteFile(blueosExecprog, []byte{0x7f, 'E', 'L', 'F', 0x02}, 0o755))
+	gotBlueOS, err := EnsureTargetExecprog(context.Background(), r, syzDir, "blueos", "riscv64", 4, nil)
+	require.NoError(t, err)
+	require.Equal(t, blueosExecprog, gotBlueOS)
 }
