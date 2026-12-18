@@ -175,7 +175,7 @@ func RunCrush(ctx context.Context, r *proc.Runner, opts CrushOpts, sampleConfigH
 		if err != nil {
 			return err
 		}
-		if opts.HostFuzzer || targetOS == "fuchsia" {
+		if opts.HostFuzzer || targetOS == "fuchsia" || targetOS == "blueos" {
 			if _, err := EnsureTargetExecprog(ctx, r, syzDir, targetOS, targetArch, opts.Jobs, opts.TargetBuild); err != nil {
 				return err
 			}
